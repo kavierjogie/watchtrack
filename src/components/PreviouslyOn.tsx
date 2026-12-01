@@ -39,7 +39,7 @@ export function PreviouslyOn({ t }: { t: Title }) {
           {recap.name ? ` · ${recap.name}` : ''}
         </span>
       </p>
-      <p className={`mt-1 whitespace-pre-line text-muted ${open ? '' : 'line-clamp-3'}`}>{recap.summary}</p>
+      <p className={`mt-1 text-muted ${open ? '' : 'line-clamp-3'}`}>{recap.summary}</p>
       <p className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted">
         <span>{recapCredit(recap)}</span>
         {long && (
