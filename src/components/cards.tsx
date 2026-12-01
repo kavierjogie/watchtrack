@@ -158,7 +158,7 @@ export function ContinueCard({ t, extra }: { t: Title; extra?: ReactNode }) {
       layout="position"
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      className="card flex min-w-0 gap-3 p-3 sm:gap-4"
+      className="card flex min-w-0 flex-1 gap-3 p-3 sm:gap-4"
     >
       <Link to={`/title/${t.id}`} viewTransition className="w-20 shrink-0 sm:w-24" tabIndex={-1} aria-hidden>
         <Poster poster={t.poster} source={t.source} title={t.title} mediaType={t.mediaType} />
@@ -193,10 +193,11 @@ export function ContinueCard({ t, extra }: { t: Title; extra?: ReactNode }) {
             )}
           </p>
         )}
+        {/* Each fact stays whole: narrow cards wrap between facts, never mid-phrase. */}
         <p className="mt-0.5 text-xs text-muted">
-          {last ? `Last: ${formatEp(last, p.numbering)} · ` : ''}
-          {t.lastWatchedAt ? `watched ${timeAgo(t.lastWatchedAt)}` : `updated ${timeAgo(t.updatedAt)}`}
-          {idle > 60 && idle !== Infinity && <span className="text-warn"> · {idle} days idle</span>}
+          {last && <span className="whitespace-nowrap">Last: {formatEp(last, p.numbering)} · </span>}
+          <span className="whitespace-nowrap">{t.lastWatchedAt ? `watched ${timeAgo(t.lastWatchedAt)}` : `updated ${timeAgo(t.updatedAt)}`}</span>
+          {idle > 60 && idle !== Infinity && <span className="whitespace-nowrap text-warn"> · {idle} days idle</span>}
         </p>
         <div className="mt-2">
           <ProgressBar value={progressFraction(p)} />

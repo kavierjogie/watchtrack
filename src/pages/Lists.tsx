@@ -195,7 +195,7 @@ export function OnHoldPage() {
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {list.map((t) =>
             t.progress ? (
-              <div key={t.id} className="space-y-0">
+              <div key={t.id} className="flex flex-col">
                 <ContinueCard t={t} extra={<TitleMenu t={t} />} />
                 {t.notes && <p className="mx-3 -mt-1 line-clamp-2 rounded-b-xl bg-surface-2 px-3 py-2 text-xs text-muted">{t.notes}</p>}
               </div>
