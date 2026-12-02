@@ -1,4 +1,4 @@
-import { Check, Copy, Download, Lock, Moon, RefreshCw, Share2, ShieldCheck, Sun } from 'lucide-react'
+import { Copy, Download, Lock, Moon, RefreshCw, Share2, ShieldCheck, Sun } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import { errMsg } from '../../lib/format'
@@ -14,20 +14,26 @@ interface CardInfo {
   /** One line about what's on it for this year, under the tab's name. */
   peek: (d: ShareData) => string
   blurb: string
-  contents: string[]
   /** Why it can't be made yet, or null when it can. */
   locked: (d: ShareData) => string | null
 }
 
 // Top Five needs 3+ titles (3 or 4 make a Top Three): the same rule as topCount in reviewImage, kept here so the
 // tabs don't wait for the image code to load.
+const MEDIA = { anime: 'Anime', tv: 'Series', movie: 'Movie' } as const
 const CARDS: CardInfo[] = [
+  {
+    id: 'title',
+    label: (d) => `${MEDIA[d.review.top[0]?.mediaType ?? 'anime']} of the Year`,
+    peek: (d) => d.review.top[0]?.title ?? '',
+    blurb: 'Your number one, poster first. Just the title and how much you watched.',
+    locked: (d) => (d.review.top[0] ? null : 'Watch something to unlock'),
+  },
   {
     id: 'top',
     label: (d) => (d.review.top.length >= 3 && d.review.top.length < 5 ? 'The Top Three' : 'The Top Five'),
     peek: (d) => (d.review.top[0] ? `#1 ${d.review.top[0].title}` : ''),
-    blurb: 'The titles that defined your year, ranked, posters and all.',
-    contents: ['Your most-watched titles, ranked', 'Their posters, number one up front', 'Anime, series or movie, and how much you watched'],
+    blurb: 'Your most-watched titles, ranked, with number one up front.',
     locked: (d) => (d.review.top.length >= 3 ? null : 'Watch 3+ titles to unlock'),
   },
   {
@@ -37,24 +43,21 @@ const CARDS: CardInfo[] = [
       const s = d.review.stats
       return s.episodes >= s.movies ? `${s.episodes.toLocaleString()} episodes` : `${s.movies.toLocaleString()} movies`
     },
-    blurb: 'Your year in big, exact numbers. Only what WatchTrack actually logged, nothing estimated.',
-    contents: ['Episodes or movies watched', 'Titles, completions, active days and streaks', 'Your year, month by month'],
+    blurb: 'One big number, three quiet ones, and the posters behind them. Nothing estimated.',
     locked: () => null,
   },
   {
     id: 'personality',
     label: () => 'The Personality',
     peek: (d) => d.personality?.main.name ?? '',
-    blurb: 'Your viewing identity, worked out from your habits with fixed rules.',
-    contents: ['Your watching personality and icon', 'The number that earned it', 'Other traits you showed'],
+    blurb: 'Your viewing identity and the one number that earned it.',
     locked: (d) => (d.personality ? null : 'Log 10+ watches on 3+ days'),
   },
   {
     id: 'highlight',
     label: () => 'The Highlight Reel',
     peek: (d) => d.highlights[0]?.label ?? '',
-    blurb: "Your standout achievement of the year, with the runners-up. Picked from your records, never made up.",
-    contents: ['Your biggest achievement, front and centre', 'Up to two runner-up records', "The title's poster, when it's about one"],
+    blurb: 'Your standout achievement of the year, from your own records.',
     locked: (d) => (d.highlights.length ? null : 'Needs a streak, binge or big month'),
   },
 ]
@@ -67,9 +70,9 @@ const keyOf = (theme: ShareTheme, v: ShareVariant) => `${theme}:${v}`
  * thumbnails; the preview shows the exact PNG that sharing, copying or downloading sends. The image code loads only
  * when this opens.
  */
-export function ShareStudio({ data, titles, onClose }: { data: ShareData; titles: (Title | undefined)[]; onClose: () => void }) {
+export function ShareStudio({ data, titles, initial, onClose }: { data: ShareData; titles: (Title | undefined)[]; initial?: ShareVariant; onClose: () => void }) {
   const open = useMemo(() => CARDS.filter((c) => !c.locked(data)), [data])
-  const [variant, setVariant] = useState<ShareVariant>(open[0]?.id ?? 'stats')
+  const [variant, setVariant] = useState<ShareVariant>(() => open.find((c) => c.id === initial)?.id ?? open[0]?.id ?? 'stats')
   const [theme, setTheme] = useState<ShareTheme>('midnight')
   const [cards, setCards] = useState<Record<string, { blob: Blob; url: string }>>({})
   const [failed, setFailed] = useState<Record<string, true>>({})
@@ -93,6 +96,11 @@ export function ShareStudio({ data, titles, onClose }: { data: ShareData; titles
       for (const u of made) URL.revokeObjectURL(u)
     }
   }, [])
+
+  // Opened from a section, the chosen card may sit off-screen in the phone's scrolling strip: bring it into view.
+  useEffect(() => {
+    tabs.current[CARDS.findIndex((c) => c.id === variant)]?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
+  }, [variant])
 
   // One card at a time: the selected one, then the others in this style for their thumbnails.
   useEffect(() => {
@@ -132,7 +140,7 @@ export function ShareStudio({ data, titles, onClose }: { data: ShareData; titles
     try {
       const name = m.fileName(data.review, variant, theme)
       if (kind === 'share') {
-        if ((await m.shareImage(card.blob, name, data.review.year)) === 'shared') toast.success('Shared your year')
+        if ((await m.shareImage(card.blob, name, data.review.year)) === 'shared') toast.success(`Shared ${label}`)
       } else if (kind === 'copy') {
         await m.copyImage(card.blob)
         toast.success('Image copied', { description: 'Paste it into a chat or post.' })
@@ -178,16 +186,17 @@ export function ShareStudio({ data, titles, onClose }: { data: ShareData; titles
   const footer = (
     <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <p className="text-xs text-muted">
-        <span className="font-semibold text-fg-2">1080 × 1350 px</span> · 4:5 PNG
+        <span className="font-semibold text-fg-2">1080 × 1350 px</span> · 4:5 PNG, exactly as shown
       </p>
       <div className="ml-auto flex flex-wrap gap-2">{touch ? [download, share] : [copy, share, download]}</div>
     </div>
   )
 
   return (
-    <Modal open onClose={onClose} title="Share your year" size="xl" footer={footer}>
-      <div className="space-y-4">
-        <div role="tablist" aria-label="Card design" onKeyDown={onTabKey} className="-mx-5 flex snap-x snap-mandatory scroll-px-5 gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:overflow-visible md:px-0">
+    <Modal open onClose={onClose} title="Share a card" size="xl" footer={footer}>
+      {/* Phones: cards, then the preview, then the style. Desktop: the preview is the page, the controls sit beside it. */}
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_17.5rem] md:gap-x-6">
+        <div role="tablist" aria-label="Card design" onKeyDown={onTabKey} className="-mx-5 flex snap-x snap-mandatory scroll-px-5 gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] md:col-start-2 md:row-start-1 md:mx-0 md:flex-col md:overflow-visible md:px-0 md:pb-0">
           {CARDS.map((c, i) => {
             const lock = c.locked(data)
             const thumb = cards[keyOf(theme, c.id)]
@@ -206,11 +215,11 @@ export function ShareStudio({ data, titles, onClose }: { data: ShareData; titles
                 tabIndex={selected ? 0 : -1}
                 disabled={!!lock}
                 onClick={() => setVariant(c.id)}
-                className={`press group flex min-w-[12.5rem] shrink-0 snap-start items-center gap-3 rounded-2xl border p-2 pr-3 text-left transition-colors md:min-w-0 ${
+                className={`press group flex min-w-[12rem] shrink-0 snap-start items-center gap-3 rounded-2xl border p-1.5 pr-3 text-left transition-colors md:min-w-0 ${
                   selected ? 'border-accent bg-accent-soft shadow-[0_0_0_1px_var(--accent)]' : 'border-line hover:border-line-strong/70'
                 } disabled:cursor-not-allowed disabled:opacity-55`}
               >
-                <span className="relative aspect-[4/5] w-12 shrink-0 overflow-hidden rounded-lg border border-white/8 bg-surface-2">
+                <span className="relative aspect-[4/5] w-10 shrink-0 overflow-hidden rounded-lg border border-white/8 bg-surface-2">
                   {lock ? (
                     <Lock className="absolute inset-0 m-auto size-4 text-muted" aria-hidden />
                   ) : thumb ? (
@@ -228,12 +237,13 @@ export function ShareStudio({ data, titles, onClose }: { data: ShareData; titles
           })}
         </div>
 
-        <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_19rem] md:items-start">
+        {/* The preview is the PNG itself, so it can't differ from the download. Sized by the screen's height on desktop. */}
+        <div className="flex items-start justify-center md:col-start-1 md:row-span-2 md:row-start-1 md:items-center">
           <div
             id="share-preview"
             role="tabpanel"
             aria-labelledby={`share-tab-${variant}`}
-            className={`mx-auto aspect-[4/5] w-full max-w-[min(100%,27rem,calc((92dvh-19rem)*0.8))] overflow-hidden rounded-2xl border border-line shadow-pop ${theme === 'daylight' ? 'bg-[#f4efe9]' : 'bg-[#17130f]'}`}
+            className={`aspect-[4/5] w-full max-w-[min(100%,calc((92dvh-17rem)*0.8))] overflow-hidden rounded-[1.25rem] shadow-pop ring-1 ring-white/10 md:max-w-[min(100%,calc((92dvh-10.5rem)*0.8))] ${theme === 'daylight' ? 'bg-[#f4efe9]' : 'bg-[#17130f]'}`}
           >
             {card ? (
               <img key={card.url} src={card.url} alt={`Preview of ${label}, the 1080 × 1350 share card`} className="review-fade size-full object-cover" />
@@ -258,51 +268,36 @@ export function ShareStudio({ data, titles, onClose }: { data: ShareData; titles
               <div className="skeleton size-full" aria-busy aria-label="Drawing preview" />
             )}
           </div>
+        </div>
 
-          <div className="space-y-5">
-            <div>
-              <h3 className="text-xl font-bold tracking-tight">{label}</h3>
-              <p className="mt-1 text-sm text-fg-2">{info.blurb}</p>
-              <ul className="mt-3 space-y-1.5 text-sm text-fg-2">
-                {info.contents.map((line) => (
-                  <li key={line} className="flex gap-2">
-                    <Check className="mt-0.5 size-4 shrink-0 text-accent-text" aria-hidden />
-                    {line}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div>
-              <p className="eyebrow">Card style</p>
-              <div role="radiogroup" aria-label="Card style" className="mt-2 grid grid-cols-2 gap-1 rounded-xl border border-line bg-bg-2 p-1">
-                {(
-                  [
-                    ['midnight', 'Midnight', Moon],
-                    ['daylight', 'Daylight', Sun],
-                  ] as const
-                ).map(([id, name, Icon]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={theme === id}
-                    onClick={() => setTheme(id)}
-                    className="press flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-muted hover:text-fg aria-checked:bg-surface-2 aria-checked:text-fg aria-checked:shadow-card"
-                  >
-                    <Icon className="size-4" aria-hidden /> {name}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex gap-2.5 rounded-xl border border-line bg-white/[0.02] p-3 text-xs text-muted">
-              <ShieldCheck className="mt-px size-4 shrink-0 text-accent-text" aria-hidden />
-              <p>
-                Made on this device from your stats and your top titles' posters. Your full history and private notes aren't included, and nothing is uploaded. Sized 1080 × 1350 so Instagram, WhatsApp and most feeds show it uncropped.
-              </p>
+        <div className="space-y-4 md:col-start-2 md:row-start-2 md:self-end">
+          <p className="text-sm text-fg-2">{info.blurb}</p>
+          <div>
+            <p className="eyebrow">Card style</p>
+            <div role="radiogroup" aria-label="Card style" className="mt-2 grid grid-cols-2 gap-1 rounded-xl border border-line bg-bg-2 p-1">
+              {(
+                [
+                  ['midnight', 'Midnight', Moon],
+                  ['daylight', 'Daylight', Sun],
+                ] as const
+              ).map(([id, name, Icon]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={theme === id}
+                  onClick={() => setTheme(id)}
+                  className="press flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-muted hover:text-fg aria-checked:bg-surface-2 aria-checked:text-fg aria-checked:shadow-card"
+                >
+                  <Icon className="size-4" aria-hidden /> {name}
+                </button>
+              ))}
             </div>
           </div>
+          <p className="flex gap-2 text-xs text-muted">
+            <ShieldCheck className="mt-px size-4 shrink-0 text-accent-text" aria-hidden />
+            Made on this device. Only what's on the card leaves it, and only when you share it.
+          </p>
         </div>
       </div>
     </Modal>

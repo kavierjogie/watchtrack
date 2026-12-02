@@ -95,7 +95,7 @@ function busyYear(): ShareData {
   return data(shows, history)
 }
 
-const VARIANTS: ShareVariant[] = ['top', 'stats', 'personality', 'highlight']
+const VARIANTS: ShareVariant[] = ['title', 'top', 'stats', 'personality', 'highlight']
 const THEMES: ShareTheme[] = ['midnight', 'daylight']
 const words = () => drawn.map((t) => t.text).join(' ')
 
@@ -127,16 +127,36 @@ describe('share cards', () => {
     expect(texts.some((t) => t.startsWith('Create your own Year in Review'))).toBe(true)
   })
 
-  it('ranks the top five with their type and count, posters where it has them and lettered tiles for the rest', () => {
+  it('ranks the top five by poster, posters where it has them and lettered tiles for the rest; only number one carries a count', () => {
     const d = busyYear()
     const art: Artwork = new Map([[d.review.top[0].titleId, { width: 300, height: 450 } as ImageBitmap]])
     drawReview(d, 'top', art)
     expect(ctxNow.images).toBe(1)
     for (const t of d.review.top.slice(1)) expect(drawn.some((x) => x.text === t.title[0].toUpperCase())).toBe(true)
     for (const rank of ['01', '02', '03', '04', '05']) expect(drawn.map((x) => x.text)).toContain(rank)
-    for (const t of d.review.top) expect(words()).toContain(`${t.count.toLocaleString()} ${t.mediaType === 'movie' ? 'WATCH' : 'EPISODE'}`)
-    expect(drawn.map((x) => x.text)).toContain('ANIME')
-    expect(words()).toContain('SERIES')
+    const [first, ...rest] = d.review.top
+    expect(words()).toContain(`${first.count.toLocaleString()} EPISODE`)
+    for (const t of rest) expect(words()).not.toContain(`${t.count.toLocaleString()} EPISODE`)
+  })
+
+  it('makes the title of the year a poster card: its name, type and how much, nothing else', () => {
+    const d = busyYear()
+    const t = d.review.top[0]
+    const art: Artwork = new Map([[t.titleId, { width: 300, height: 450 } as ImageBitmap]])
+    drawReview(d, 'title', art, 'daylight')
+    expect(ctxNow.images).toBe(1)
+    expect(words()).toContain(`MY ${t.mediaType === 'tv' ? 'SERIES' : t.mediaType.toUpperCase()} OF THE YEAR`)
+    expect(words().replace(/\s+/g, ' ')).toContain(t.title.split(' ')[0])
+    expect(words()).toContain(`${t.count.toLocaleString()} episodes`)
+    expect(words()).not.toContain(d.review.stats.activeDays.toLocaleString() + ' ')
+  })
+
+  it('draws a blurred backdrop from the poster only where the canvas can blur', () => {
+    const d = busyYear()
+    const art: Artwork = new Map([[d.review.top[0].titleId, { width: 300, height: 450 } as ImageBitmap]])
+    ;(ctxNow as unknown as { filter: string }).filter = 'none'
+    drawReview(d, 'title', art)
+    expect(ctxNow.images).toBe(2)
   })
 
   it('never pads out a top five: 3 or 4 titles make a top three, fewer make none', () => {
@@ -174,13 +194,12 @@ describe('share cards', () => {
     expect(drawn.map((x) => x.text)).toContain(d.personality!.main.stat.value)
   })
 
-  it('leads the highlight reel with the best highlight and its runners-up', () => {
+  it('gives the highlight reel to the one best highlight', () => {
     const d = busyYear()
     expect(d.highlights.length).toBeGreaterThan(1)
     drawReview(d, 'highlight')
     const texts = drawn.map((x) => x.text)
     expect(texts).toContain(d.highlights[0].value)
-    expect(texts).toContain(d.highlights[1].value)
     expect(words()).toContain(d.highlights[0].label.toUpperCase())
   })
 
@@ -201,6 +220,7 @@ describe('share cards', () => {
     const d = busyYear()
     expect(fileName(d.review, 'top')).toBe('watchtrack-2026-top-five.png')
     expect(fileName(d.review, 'stats', 'daylight')).toBe('watchtrack-2026-numbers-light.png')
+    expect(fileName(d.review, 'title')).toBe('watchtrack-2026-title-of-the-year.png')
   })
 })
 

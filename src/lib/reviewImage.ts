@@ -1,6 +1,6 @@
 import { getImage } from './db'
 import { publicPosterUrl } from './posters'
-import { MONTHS, monthState, WEEKDAYS, type TopTitle, type YearReview } from './review'
+import type { TopTitle, YearReview } from './review'
 import type { Highlight, HighlightId, Personality, PersonalityId } from './reviewStory'
 import { SITE_URL } from './share'
 import type { MediaType, Title } from './types'
@@ -13,7 +13,7 @@ import type { MediaType, Title } from './types'
  * lettered tile instead. Nothing about you is sent anywhere.
  */
 
-export type ShareVariant = 'top' | 'stats' | 'personality' | 'highlight'
+export type ShareVariant = 'title' | 'top' | 'stats' | 'personality' | 'highlight'
 export type ShareTheme = 'midnight' | 'daylight'
 
 export interface ShareData {
@@ -56,6 +56,12 @@ const PALETTES = {
     track: 'rgba(232,224,212,0.08)',
     bar: ['#5f9d82', '#2f4a3d'],
     chip: ['rgba(124,196,164,0.16)', 'rgba(124,196,164,0.45)', '#cfe8dc'],
+    /** Midnight: heavy Figtree, posters run to their edges, the backdrop poster glows through a dark scrim. */
+    serif: false,
+    mat: '',
+    shadow: 'rgba(0,0,0,0.6)',
+    backdrop: 0.6,
+    scrim: ['rgba(17,14,11,0.55)', 'rgba(17,14,11,0.3)', 'rgba(17,14,11,0.94)'],
   },
   daylight: {
     bg: ['#fbf8f4', '#f4efe9', '#efe6da'],
@@ -73,6 +79,12 @@ const PALETTES = {
     track: 'rgba(34,28,23,0.08)',
     bar: ['#8fc4ac', '#3f8a6c'],
     chip: ['rgba(47,125,97,0.1)', 'rgba(47,125,97,0.35)', '#26644e'],
+    /** Daylight: a printed look. Fraunces serif, posters mounted on paper mats, the backdrop a pale wash. */
+    serif: true,
+    mat: '#fffdf9',
+    shadow: 'rgba(92,62,30,0.26)',
+    backdrop: 0.4,
+    scrim: ['rgba(251,248,244,0.6)', 'rgba(251,248,244,0.4)', 'rgba(244,239,233,0.96)'],
   },
 }
 type Palette = (typeof PALETTES)['midnight']
@@ -86,8 +98,21 @@ const FONT = 'Figtree, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Robo
 const MEDIA: Record<MediaType, string> = { anime: 'Anime', tv: 'Series', movie: 'Movie' }
 type Ctx = CanvasRenderingContext2D
 
+const SERIF = 'Fraunces, Georgia, "Times New Roman", serif'
 const font = (ctx: Ctx, size: number, weight = 500) => {
   ctx.font = `${weight} ${size}px ${FONT}`
+}
+/** Headline type: Midnight's heavy Figtree or Daylight's Fraunces, the main thing that makes them two identities. */
+const display = (ctx: Ctx, size: number) => {
+  ctx.font = C.serif ? `600 ${size}px ${SERIF}` : `800 ${size}px ${FONT}`
+}
+function fitDisplay(ctx: Ctx, s: string, start: number, min: number, max: number): number {
+  for (let n = start; n > min; n -= 2) {
+    display(ctx, n)
+    if (ctx.measureText(s).width <= max) return n
+  }
+  display(ctx, min)
+  return min
 }
 
 /** Shortens `text` with an ellipsis until it fits `max` pixels at the current font. */
@@ -121,16 +146,6 @@ export function wrap(ctx: Ctx, text: string, max: number, maxLines: number): str
   }
   if (line) lines.push(fit(ctx, line, max))
   return lines.slice(0, maxLines)
-}
-
-/** The largest size from `start` down to `min` at which `text` fits on one line (and leaves that font set). */
-function fitSize(ctx: Ctx, text: string, weight: number, start: number, min: number, max: number): number {
-  for (let size = start; size > min; size -= 2) {
-    font(ctx, size, weight)
-    if (ctx.measureText(text).width <= max) return size
-  }
-  font(ctx, min, weight)
-  return min
 }
 
 function rect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number, fill: string | CanvasGradient, stroke?: string | CanvasGradient, lw = 2) {
@@ -296,14 +311,37 @@ function logo(ctx: Ctx, x: number, y: number, size: number) {
   }
 }
 
+/**
+ * A title's poster, blurred to fill the card behind everything, under a scrim so text stays readable. Skipped where
+ * the canvas can't blur (older Safari), since a sharp poster behind the text would be noise.
+ */
+function backdrop(ctx: Ctx, id: string | undefined, art: Artwork | undefined) {
+  const img = id ? art?.get(id) : undefined
+  const [iw, ih] = img ? size(img) : [0, 0]
+  if (!img || !iw || !ih || !('filter' in ctx)) return
+  ctx.save()
+  ctx.filter = 'blur(56px) saturate(1.25)'
+  ctx.globalAlpha = C.backdrop
+  const k = Math.max(W / iw, H / ih) * 1.2
+  ctx.drawImage(img, (W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k)
+  ctx.restore()
+  const g = ctx.createLinearGradient(0, 0, 0, H)
+  g.addColorStop(0, C.scrim[0])
+  g.addColorStop(0.5, C.scrim[1])
+  g.addColorStop(0.86, C.scrim[2])
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, W, H)
+}
+
 /** Background, brand row and sign-off: the same frame on every card, so any one of them reads as WatchTrack. */
-function frame(ctx: Ctx, r: YearReview) {
+function frame(ctx: Ctx, r: YearReview, hero?: string, art?: Artwork) {
   const bg = ctx.createLinearGradient(0, 0, W * 0.4, H)
   bg.addColorStop(0, C.bg[0])
   bg.addColorStop(0.55, C.bg[1])
   bg.addColorStop(1, C.bg[2])
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, W, H)
+  backdrop(ctx, hero, art)
   glow(ctx, W * 0.92, 40, 820, C.glow[0])
   glow(ctx, -80, H * 0.62, 760, C.glow[1])
   glow(ctx, W + 40, H - 160, 560, C.glow[2])
@@ -336,8 +374,8 @@ function frame(ctx: Ctx, r: YearReview) {
 /** Eyebrow and a one-line title under it. Returns the title's baseline. */
 function heading(ctx: Ctx, kicker: string, title: string): number {
   eyebrow(ctx, kicker, PAD, 232, C.accent)
-  fitSize(ctx, title, 800, 60, 40, INNER)
-  ctx.letterSpacing = '-1px'
+  fitDisplay(ctx, title, 60, 40, INNER)
+  ctx.letterSpacing = C.serif ? '0px' : '-1px'
   text(ctx, fit(ctx, title, INNER), PAD - 2, 300, C.fg)
   ctx.letterSpacing = '0px'
   return 300
@@ -378,30 +416,58 @@ function poster(ctx: Ctx, t: { titleId: string; title: string }, art: Artwork | 
   ctx.restore()
 }
 
-/** A poster with its rank, title and type laid over a dark scrim at the bottom. */
-function rankedPoster(ctx: Ctx, t: TopTitle, rank: number, art: Artwork | undefined, x: number, y: number, w: number, h: number, big: boolean) {
-  const r = big ? 28 : 20
+/**
+ * Lifts a poster off the card with a soft shadow. Daylight also mounts it on a paper mat, like a print; Midnight lets
+ * the artwork run to its edge. Returns the box the artwork itself fills.
+ */
+function mount(ctx: Ctx, x: number, y: number, w: number, h: number, r: number): [number, number, number, number, number] {
+  ctx.save()
+  ctx.shadowColor = C.shadow
+  ctx.shadowBlur = Math.min(60, w * 0.12)
+  ctx.shadowOffsetY = Math.min(24, w * 0.05)
+  rect(ctx, x, y, w, h, r, C.mat || '#000')
+  ctx.restore()
+  if (!C.mat) return [x, y, w, h, r]
+  const m = w >= 300 ? 14 : 8
+  return [x + m, y + m, w - m * 2, h - m * 2, Math.max(6, r - m / 2)]
+}
+
+/** A poster on its own, mounted, with nothing laid over it. */
+function featured(ctx: Ctx, t: { titleId: string; title: string }, art: Artwork | undefined, x: number, y: number, w: number, h: number, r: number) {
+  const [ix, iy, iw, ih, ir] = mount(ctx, x, y, w, h, r)
+  poster(ctx, t, art, ix, iy, iw, ih, ir)
+  if (C.mat) return
+  ctx.beginPath()
+  ctx.roundRect(ix, iy, iw, ih, ir)
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+}
+
+/** A poster with its rank and title over a dark scrim. Only number one says more (its type and how much). */
+function rankedPoster(ctx: Ctx, t: TopTitle, rank: number, art: Artwork | undefined, x0: number, y0: number, w0: number, h0: number, big: boolean) {
+  const [x, y, w, h, r] = mount(ctx, x0, y0, w0, h0, big ? 28 : 20)
   poster(ctx, t, art, x, y, w, h, r)
   ctx.save()
   ctx.beginPath()
   ctx.roundRect(x, y, w, h, r)
   ctx.clip()
-  const s = ctx.createLinearGradient(0, y + h * 0.34, 0, y + h)
+  const s = ctx.createLinearGradient(0, y + h * (big ? 0.42 : 0.3), 0, y + h)
   s.addColorStop(0, 'rgba(10,8,6,0)')
-  s.addColorStop(0.55, 'rgba(10,8,6,0.72)')
-  s.addColorStop(1, 'rgba(10,8,6,0.95)')
+  s.addColorStop(0.55, 'rgba(10,8,6,0.7)')
+  s.addColorStop(1, 'rgba(10,8,6,0.94)')
   ctx.fillStyle = s
   ctx.fillRect(x, y, w, h)
   ctx.restore()
-  ctx.beginPath()
-  ctx.roundRect(x, y, w, h, r)
-  ctx.strokeStyle = big ? ink(ctx, x, x + w, ON_POSTER.ink, y, y + h) : 'rgba(255,255,255,0.14)'
-  ctx.lineWidth = big ? 4 : 2
-  ctx.stroke()
+  if (!C.mat) {
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, r)
+    ctx.strokeStyle = big ? ink(ctx, x, x + w, ON_POSTER.ink, y, y + h) : 'rgba(255,255,255,0.14)'
+    ctx.lineWidth = big ? 4 : 2
+    ctx.stroke()
+  }
 
-  // Overlay sizes follow the tile's width; only a wide hero tile gets the large type.
-  const wide = big && w >= 400
-  const pad = wide ? 36 : big ? 26 : 20
+  const pad = big ? 32 : 18
   const tw = w - pad * 2
   if (big) {
     font(ctx, 18, 750)
@@ -412,32 +478,79 @@ function rankedPoster(ctx: Ctx, t: TopTitle, rank: number, art: Artwork | undefi
     text(ctx, label, x + 24 + 18 + 1.5, y + 52, ON_POSTER.fg)
     ctx.letterSpacing = '0px'
   }
-  let metaY = y + h - pad
-  font(ctx, wide ? 20 : big ? 18 : 16, 750)
-  ctx.letterSpacing = wide ? '3px' : '2px'
-  if (wide) text(ctx, fit(ctx, `${MEDIA[t.mediaType]} · ${countLabel(t)}`.toUpperCase(), tw), x + pad, metaY, ON_POSTER.fg2)
-  else {
-    // Narrow tiles: the count on its own line, so it's never cut off.
-    text(ctx, fit(ctx, countLabel(t).toUpperCase(), tw), x + pad, metaY, ON_POSTER.fg2)
-    metaY -= big ? 28 : 24
-    text(ctx, MEDIA[t.mediaType].toUpperCase(), x + pad, metaY, ON_POSTER.ink[2])
+  let bottom = y + h - pad
+  if (big) {
+    font(ctx, 20, 750)
+    ctx.letterSpacing = '3px'
+    text(ctx, fit(ctx, `${MEDIA[t.mediaType]} · ${countLabel(t)}`.toUpperCase(), tw), x + pad, bottom, ON_POSTER.fg2)
+    ctx.letterSpacing = '0px'
+    bottom -= 46
   }
-  ctx.letterSpacing = '0px'
-  font(ctx, wide ? 46 : big ? 34 : 26, 800)
-  const lh = wide ? 54 : big ? 40 : 31
+  font(ctx, big ? 44 : 24, 800)
+  const lh = big ? 52 : 29
   const lines = wrap(ctx, t.title, tw, 2)
-  const lastY = metaY - (wide ? 44 : big ? 36 : 30)
-  lines.forEach((l, i) => text(ctx, l, x + pad, lastY - (lines.length - 1 - i) * lh, ON_POSTER.fg))
-  const rankSize = wide ? 132 : big ? 96 : 64
-  font(ctx, rankSize, 850)
-  ctx.letterSpacing = wide ? '-6px' : big ? '-4px' : '-2px'
+  lines.forEach((l, i) => text(ctx, l, x + pad, bottom - (lines.length - 1 - i) * lh, ON_POSTER.fg))
+  const top = bottom - (lines.length - 1) * lh
+  display(ctx, big ? 140 : 64)
+  ctx.letterSpacing = big ? '-6px' : '-2px'
   const num = String(rank).padStart(2, '0')
-  const rankY = lastY - (lines.length - 1) * lh - (wide ? 62 : big ? 50 : 38)
-  text(ctx, num, x + pad - (big ? 6 : 3), rankY, ink(ctx, x + pad, x + pad + ctx.measureText(num).width, ON_POSTER.ink))
+  text(ctx, num, x + pad - (big ? 6 : 2), top - (big ? 58 : 36), ink(ctx, x + pad, x + pad + ctx.measureText(num).width, ON_POSTER.ink))
   ctx.letterSpacing = '0px'
 }
 
-// ---------- 1. The Top Five ----------
+/** A small caps line centred across the card. */
+function kicker(ctx: Ctx, s: string, y: number) {
+  font(ctx, 24, 700)
+  ctx.letterSpacing = '5px'
+  text(ctx, fit(ctx, s.toUpperCase(), INNER), W / 2 + 2.5, y, C.accent, 'center')
+  ctx.letterSpacing = '0px'
+}
+
+/** The largest display size from `start` down at which `s` wraps into `lines` lines without being cut. */
+function fitLines(ctx: Ctx, s: string, start: number, min: number, max: number, lines: number): number {
+  let n = start
+  for (; n > min; n -= 4) {
+    display(ctx, n)
+    if (!wrap(ctx, s, max, lines).some((l) => l.endsWith('…'))) return n
+  }
+  display(ctx, min)
+  return min
+}
+
+// ---------- 1. Anime (or series, or movie) of the year ----------
+
+function drawTitle(ctx: Ctx, d: ShareData, art?: Artwork) {
+  const r = d.review
+  const t = r.top[0]
+  kicker(ctx, `My ${t ? MEDIA[t.mediaType].toLowerCase() : 'title'} of the year`, 226)
+  if (!t) return
+  const ts = fitLines(ctx, t.title, 76, 44, INNER, 2)
+  const lines = wrap(ctx, t.title, INNER, 2)
+  const lh = Math.round(ts * 1.08)
+  const meta = [t.mediaType === 'movie' ? (t.count === 1 ? 'Watched once' : `Watched ${t.count} times`) : countLabel(t), t.completed && 'Completed'].filter(Boolean).join('   ·   ')
+  // Poster, title and the one line under it, centred between the kicker and the sign-off.
+  const ph = lines.length > 1 ? 560 : 660
+  const pw = Math.round((ph * 2) / 3)
+  const block = ph + 64 + ts * 0.8 + (lines.length - 1) * lh + 52
+  const top = 264 + Math.max(0, (CONTENT_END - 264 - block) / 2)
+  const px = (W - pw) / 2
+  glow(ctx, W / 2, top + ph * 0.45, ph * 0.9, C.glow[0])
+  featured(ctx, t, art, px, top, pw, ph, 28)
+  badge(ctx, 'crown', px + pw - 48, top - 26, 76)
+
+  let y = top + ph + 64 + ts * 0.8
+  display(ctx, ts)
+  ctx.letterSpacing = C.serif ? '0px' : '-1px'
+  for (const l of lines) {
+    text(ctx, l, W / 2, y, C.fg, 'center')
+    y += lh
+  }
+  ctx.letterSpacing = '0px'
+  font(ctx, 28, 600)
+  text(ctx, fit(ctx, meta, INNER), W / 2, y - lh + 52, C.fg2, 'center')
+}
+
+// ---------- 2. The Top Five ----------
 
 function drawTop(ctx: Ctx, d: ShareData, art?: Artwork) {
   const r = d.review
@@ -446,11 +559,11 @@ function drawTop(ctx: Ctx, d: ShareData, art?: Artwork) {
   heading(ctx, `My top ${word} of ${r.year}`, `The ${word} that defined my year${soFar(r)}.`)
   const top = r.top.slice(0, n)
   if (!top.length) return
-  const y0 = 344
+  const y0 = 350
+  const gh = CONTENT_END - y0
   if (n === 5) {
     // Number one tall on the left, two to five in a two-by-two beside it.
-    const bw = 460
-    const gh = 690
+    const bw = 500
     rankedPoster(ctx, top[0], 1, art, PAD, y0, bw, gh, true)
     const gx = PAD + bw + 24
     const cw = (W - PAD - gx - 20) / 2
@@ -459,270 +572,210 @@ function drawTop(ctx: Ctx, d: ShareData, art?: Artwork) {
   } else {
     // A podium: bottoms level, number one taller in the middle.
     const cw = (INNER - 48) / 3
-    const bottom = y0 + 640
     const slots = [
       [PAD + cw + 24, y0],
-      [PAD, y0 + 110],
-      [PAD + (cw + 24) * 2, y0 + 110],
+      [PAD, y0 + 120],
+      [PAD + (cw + 24) * 2, y0 + 120],
     ]
-    top.forEach((t, i) => rankedPoster(ctx, t, i + 1, art, slots[i][0], slots[i][1], cw, bottom - slots[i][1], i === 0))
+    top.forEach((t, i) => rankedPoster(ctx, t, i + 1, art, slots[i][0], slots[i][1], cw, CONTENT_END - slots[i][1], i === 0))
   }
-  const eps = top.filter((t) => t.mediaType !== 'movie').reduce((s, t) => s + t.count, 0)
-  const mv = top.filter((t) => t.mediaType === 'movie').reduce((s, t) => s + t.count, 0)
-  const between = [eps && plural(eps, 'episode'), mv && plural(mv, 'movie watch', 'movie watches')].filter(Boolean).join(' and ')
-  icon(ctx, 'layers', PAD, 1052, 32, C.accent)
-  font(ctx, 28, 600)
-  text(ctx, fit(ctx, `Between them: ${between}.`, INNER - 52), PAD + 50, 1078, C.fg2)
 }
 
-// ---------- 2. The Numbers ----------
+// ---------- 3. The Numbers ----------
 
-/** Rounded bars on a faint track; the peak in the brand gradient. Letters sit 30px under the bars. */
-function bars(ctx: Ctx, values: (number | null)[], peakIndex: number, letters: string[], y: number, h: number) {
-  const gap = values.length > 7 ? 12 : 18
-  const bw = (INNER - gap * (values.length - 1)) / values.length
-  const peak = Math.max(1, ...values.map((v) => v ?? 0))
-  values.forEach((n, i) => {
-    const bx = PAD + i * (bw + gap)
-    rect(ctx, bx, y, bw, h, 8, n === null ? 'rgba(0,0,0,0)' : C.track, n === null ? C.track : undefined)
-    if (n) {
-      const bh = Math.max(10, (n / peak) * h)
-      const g = ctx.createLinearGradient(0, y + h - bh, 0, y + h)
-      g.addColorStop(0, i === peakIndex ? C.ink[2] : C.bar[0])
-      g.addColorStop(1, i === peakIndex ? C.ink[0] : C.bar[1])
-      rect(ctx, bx, y + h - bh, bw, bh, 8, g)
-    }
-    font(ctx, 20, 700)
-    text(ctx, letters[i], bx + bw / 2, y + h + 30, i === peakIndex ? C.fg : C.muted, 'center')
-  })
-}
-
-function drawStats(ctx: Ctx, d: ShareData) {
+function drawStats(ctx: Ctx, d: ShareData, art?: Artwork) {
   const r = d.review
   const s = r.stats
   heading(ctx, 'By the numbers', `My ${r.year}${soFar(r)}, in numbers.`)
 
-  // The headline number is episodes, unless movies outnumber them.
+  // One big number: episodes, unless movies outnumber them.
   const eps = s.episodes >= s.movies
   const lead = eps ? { n: s.episodes, unit: s.episodes === 1 ? 'episode' : 'episodes' } : { n: s.movies, unit: s.movies === 1 ? 'movie' : 'movies' }
   const mix = eps ? [r.animeEpisodes && `${r.animeEpisodes.toLocaleString()} anime`, r.tvEpisodes && `${r.tvEpisodes.toLocaleString()} series`].filter(Boolean).join(' · ') : ''
   const value = lead.n.toLocaleString()
-  const size = fitSize(ctx, value, 850, 220, 110, INNER - 320)
+  const vs = fitDisplay(ctx, value, 240, 110, INNER - 320)
   ctx.letterSpacing = '-6px'
   const vw = ctx.measureText(value).width
-  const base = 524
+  const base = 566
   text(ctx, value, PAD - 8, base, ink(ctx, PAD, PAD + vw))
   ctx.letterSpacing = '0px'
   const ux = PAD + vw + 28
-  font(ctx, 48, 800)
-  text(ctx, fit(ctx, lead.unit, W - PAD - ux), ux, base - Math.round(size * 0.4), C.fg)
+  display(ctx, 52)
+  text(ctx, fit(ctx, lead.unit, W - PAD - ux), ux, base - Math.round(vs * 0.4), C.fg)
   font(ctx, 26, 500)
   text(ctx, fit(ctx, mix.includes(' · ') ? mix : 'watched', W - PAD - ux), ux, base - 8, C.muted)
 
-  const tiles: [number, string, IconName][] = [
-    [r.titles, r.titles === 1 ? 'title watched' : 'titles watched', 'layers'],
-    eps ? [s.movies, s.movies === 1 ? 'movie watched' : 'movies watched', 'film'] : [s.episodes, s.episodes === 1 ? 'episode watched' : 'episodes watched', 'tv'],
-    [s.completedSeries, 'series & anime completed', 'check'],
-    [s.activeDays, s.activeDays === 1 ? 'day with something on' : 'days with something on', 'heart'],
-    [s.longestStreak && s.longestStreak.days >= 2 ? s.longestStreak.days : 0, 'days, longest streak', 'flame'],
-    [r.seriesStarted, 'new series started', 'sparkles'],
+  // Up to three supporting numbers, quietly: no panels, just hairlines between them.
+  const streak = s.longestStreak && s.longestStreak.days >= 2 ? s.longestStreak.days : 0
+  const all: [number, string][] = [
+    [r.titles, r.titles === 1 ? 'title' : 'titles'],
+    [s.activeDays, s.activeDays === 1 ? 'active day' : 'active days'],
+    [streak, 'day streak'],
+    [s.completedSeries, 'series completed'],
+    eps ? [s.movies, s.movies === 1 ? 'movie' : 'movies'] : [s.episodes, s.episodes === 1 ? 'episode' : 'episodes'],
   ]
-  const shown = tiles.filter(([v]) => v > 0).slice(0, 4)
-  const ty = 600
-  const th = 178
-  const tw = (INNER - 24) / 2
-  shown.forEach(([v, label, ic], i) => {
-    const full = i === shown.length - 1 && shown.length % 2 === 1
-    const x = PAD + (i % 2) * (tw + 24)
-    const y = ty + Math.floor(i / 2) * (th + 24)
-    const w = full ? INNER : tw
-    rect(ctx, x, y, w, th, 28, C.panel, C.panelLine)
-    icon(ctx, ic, x + w - 32 - 40, y + 30, 40, C.accent)
-    const vs = v.toLocaleString()
-    fitSize(ctx, vs, 800, 76, 40, w - 140)
-    text(ctx, vs, x + 32, y + 104, C.fg)
+  const shown = all.filter(([v]) => v > 0).slice(0, 3)
+  const ty = 628
+  ctx.fillStyle = C.line
+  ctx.fillRect(PAD, ty, INNER, 2)
+  const cw = INNER / Math.max(1, shown.length)
+  shown.forEach(([v, label], i) => {
+    const x = PAD + i * cw
+    if (i) {
+      ctx.fillStyle = C.line
+      ctx.fillRect(x, ty + 32, 2, 110)
+    }
+    const tx = i ? x + 36 : x
+    fitDisplay(ctx, v.toLocaleString(), 76, 40, cw - 56)
+    text(ctx, v.toLocaleString(), tx, ty + 108, C.fg)
     font(ctx, 24, 600)
-    text(ctx, fit(ctx, label, w - 64), x + 32, y + 146, C.muted)
+    text(ctx, fit(ctx, label, cw - 56), tx, ty + 146, C.muted)
   })
 
-  const peak = r.busiestMonth
-  eyebrow(ctx, peak && peak.count > 1 ? `Busiest month: ${MONTHS[peak.month]}` : 'Month by month', PAD, 1028, C.muted)
-  bars(
-    ctx,
-    r.byMonth.map((m, i) => (monthState(r, i) === 'tracked' ? m.watches : null)),
-    peak?.month ?? -1,
-    MONTHS.map((m) => m[0]),
-    1044,
-    40,
-  )
+  // The year's top titles along the bottom: the numbers have faces.
+  const strip = r.top.slice(0, 5)
+  if (!strip.length) return
+  const gap = 16
+  const pw = (INNER - gap * 4) / 5
+  const ph = pw * 1.5
+  const total = strip.length * pw + (strip.length - 1) * gap
+  strip.forEach((t, i) => featured(ctx, t, art, PAD + (INNER - total) / 2 + i * (pw + gap), CONTENT_END - ph, pw, ph, 16))
 }
 
-// ---------- 3. The Personality ----------
+// ---------- 4. The Personality ----------
 
 function drawPersonality(ctx: Ctx, d: ShareData) {
   const p = d.personality
-  eyebrow(ctx, 'My watching personality', PAD, 232, C.accent, INNER - 260)
+  kicker(ctx, 'My watching personality', 226)
   if (!p) return
   const main = p.main
 
-  // The emblem: the trait's icon in a gradient tile, haloed.
-  const es = 208
-  const ex = W - PAD - es
-  const ey = 196
-  glow(ctx, ex + es / 2, ey + es / 2, 300, C.glow[0])
-  rings(ctx, ex + es / 2, ey + es / 2, [150, 196, 244], 0.32)
-  rect(ctx, ex, ey, es, es, 56, ink(ctx, ex, ex + es, C.ink, ey, ey + es), 'rgba(255,255,255,0.3)')
-  icon(ctx, PERSONALITY_ICON[main.id], ex + 50, ey + 50, es - 100, '#ffffff', 1.8)
+  // Lay it all out first, so the whole block can sit centred between the kicker and the sign-off.
+  const es = 196
+  const ns = fitLines(ctx, main.name, 112, 60, INNER, 2)
+  const name = wrap(ctx, main.name, INNER, 2)
+  font(ctx, 36, 600)
+  const tag = wrap(ctx, main.tagline, INNER - 80, 2)
+  const vs = fitDisplay(ctx, main.stat.value, 96, 56, INNER)
+  font(ctx, 26, 600)
+  const proof = wrap(ctx, main.stat.label, INNER - 160, 2)
+  const height = es + 70 + ns * 0.78 + (name.length - 1) * ns * 1.02 + 66 + (tag.length - 1) * 46 + 92 + vs * 0.5 + proof.length * 34 + (p.also.length ? 74 : 0)
+  const ex = (W - es) / 2
+  const ey = Math.round(280 + Math.max(0, (CONTENT_END - 280 - height) / 2))
 
-  let y = 372
-  // The largest size at which the name fits two lines without being cut.
-  let ns = 92
-  ctx.letterSpacing = '-3px'
-  for (; ns > 60; ns -= 4) {
-    font(ctx, ns, 850)
-    if (!wrap(ctx, main.name, INNER - es - 40, 2).some((l) => l.endsWith('…'))) break
-  }
-  font(ctx, ns, 850)
-  for (const line of wrap(ctx, main.name, INNER - es - 40, 2)) {
-    text(ctx, line, PAD - 4, y, ink(ctx, PAD, PAD + ctx.measureText(line).width))
-    y += 100
+  // The emblem: the trait's icon in a gradient tile, haloed and ringed.
+  glow(ctx, W / 2, ey + es / 2, 400, C.glow[0])
+  rings(ctx, W / 2, ey + es / 2, [138, 182, 230], 0.34)
+  rect(ctx, ex, ey, es, es, 54, ink(ctx, ex, ex + es, C.ink, ey, ey + es), 'rgba(255,255,255,0.3)')
+  icon(ctx, PERSONALITY_ICON[main.id], ex + 48, ey + 48, es - 96, '#ffffff', 1.8)
+
+  display(ctx, ns)
+  ctx.letterSpacing = C.serif ? '-1px' : '-3px'
+  let y = ey + es + 70 + Math.round(ns * 0.78)
+  for (const line of name) {
+    const lw = ctx.measureText(line).width
+    text(ctx, line, W / 2, y, ink(ctx, W / 2 - lw / 2, W / 2 + lw / 2), 'center')
+    y += Math.round(ns * 1.02)
   }
   ctx.letterSpacing = '0px'
-  y -= 20
-  font(ctx, 40, 700)
-  for (const line of wrap(ctx, main.tagline, INNER, 2)) {
-    text(ctx, line, PAD, y, C.fg)
-    y += 52
-  }
-  y += 6
-  font(ctx, 28, 500)
-  for (const line of wrap(ctx, main.reason, INNER, 2)) {
-    text(ctx, line, PAD, y, C.fg2)
-    y += 40
+  y += 66 - Math.round(ns * 1.02)
+  font(ctx, 36, 600)
+  for (const line of tag) {
+    text(ctx, line, W / 2, y, C.fg2, 'center')
+    y += 46
   }
 
   // The number behind it.
-  y += 24
-  const ph = 170
-  rect(ctx, PAD, y, INNER, ph, 32, C.panel, C.panelLine)
-  eyebrow(ctx, 'The proof', PAD + 40, y + 48, C.accent, INNER - 80, 20)
-  fitSize(ctx, main.stat.value, 850, 96, 56, 380)
-  ctx.letterSpacing = '-3px'
+  y += 92
+  display(ctx, vs)
   const vw = ctx.measureText(main.stat.value).width
-  const vb = y + ph - 34
-  text(ctx, main.stat.value, PAD + 36, vb, ink(ctx, PAD + 40, PAD + 40 + vw))
-  ctx.letterSpacing = '0px'
-  const lx = PAD + 40 + vw + 32
-  font(ctx, 30, 650)
-  const lines = wrap(ctx, main.stat.label, W - PAD - 40 - lx, 2)
-  const ly = vb - (lines.length - 1) * 38 - 4
-  lines.forEach((l, i) => text(ctx, l, lx, ly + i * 38, C.fg))
-  y += ph + 52
-
-  // Other traits it also qualified for, as chips, while there's room.
-  if (p.also.length && y + 70 <= CONTENT_END) {
-    eyebrow(ctx, 'Also a bit of', PAD, y, C.muted, INNER, 20)
-    let x = PAD
-    font(ctx, 24, 650)
-    for (const a of p.also) {
-      const label = a.name.replace(/^The /, '')
-      const w = ctx.measureText(label).width + 40 + 36
-      if (x + w > W - PAD) break
-      rect(ctx, x, y + 20, w, 50, 25, C.chip[0], C.chip[1])
-      icon(ctx, PERSONALITY_ICON[a.id], x + 18, y + 33, 24, C.accent)
-      font(ctx, 24, 650)
-      text(ctx, label, x + 52, y + 54, C.fg)
-      x += w + 12
-    }
-    y += 122
+  text(ctx, main.stat.value, W / 2, y, ink(ctx, W / 2 - vw / 2, W / 2 + vw / 2), 'center')
+  y += Math.round(vs * 0.5)
+  font(ctx, 26, 600)
+  for (const line of proof) {
+    text(ctx, line, W / 2, y, C.muted, 'center')
+    y += 34
   }
 
-  // When you watch, in whatever room is left: eyebrow, then bars, then letters 30px under them.
-  const r = d.review
-  const chartH = Math.min(90, CONTENT_END - 30 - (y + 18))
-  if (chartH >= 36) {
-    const fav = r.favouriteWeekday
-    eyebrow(ctx, fav ? `When I watch: ${WEEKDAYS[fav.weekday]}s lead` : 'When I watch', PAD, y, C.muted, INNER, 20)
-    bars(ctx, r.byWeekday, fav?.weekday ?? -1, ['M', 'T', 'W', 'T', 'F', 'S', 'S'], y + 18, chartH)
+  // Other traits it also qualified for, as chips, while there's room.
+  if (!p.also.length || y + 70 > CONTENT_END) return
+  font(ctx, 24, 650)
+  const chips = p.also.map((a) => ({ a, label: a.name.replace(/^The /, ''), w: 0 }))
+  for (const c of chips) c.w = ctx.measureText(c.label).width + 76
+  while (chips.length && chips.reduce((s, c) => s + c.w + 12, -12) > INNER) chips.pop()
+  let x = W / 2 - chips.reduce((s, c) => s + c.w + 12, -12) / 2
+  const cy = y + 4
+  for (const c of chips) {
+    rect(ctx, x, cy, c.w, 50, 25, C.chip[0], C.chip[1])
+    icon(ctx, PERSONALITY_ICON[c.a.id], x + 18, cy + 13, 24, C.accent)
+    font(ctx, 24, 650)
+    text(ctx, c.label, x + 52, cy + 34, C.fg)
+    x += c.w + 12
   }
 }
 
-// ---------- 4. The Highlight Reel ----------
+// ---------- 5. The Highlight Reel ----------
 
-function drawHighlight(ctx: Ctx, d: ShareData, art?: Artwork) {
-  const r = d.review
-  const [hero, ...rest] = d.highlights
-  heading(ctx, 'My highlight reel', `The best bit of my ${r.year}${soFar(r)}.`)
-  if (!hero) return
-  const more = rest.slice(0, 2)
-  const y = 344
-  const h = more.length ? 474 : CONTENT_END - y
-  const panel = ctx.createLinearGradient(PAD, y, W - PAD, y + h)
-  panel.addColorStop(0, C === PALETTES.midnight ? 'rgba(47,125,97,0.26)' : 'rgba(47,125,97,0.14)')
-  panel.addColorStop(1, C === PALETTES.midnight ? 'rgba(233,184,114,0.06)' : 'rgba(255,255,255,0.55)')
-  rect(ctx, PAD, y, INNER, h, 40, panel, ink(ctx, PAD, W - PAD, C.ink, y, y + h), 3)
-  // A large faint echo of the icon behind the text.
-  ctx.save()
-  ctx.globalAlpha = 0.08
-  icon(ctx, HIGHLIGHT_ICON[hero.id], W - PAD - 330, y + h - 330, 300, C.accent, 1.5)
-  ctx.restore()
-
-  const hasPoster = !!hero.titleId && !!art?.has(hero.titleId)
-  const ph = h - 96
-  const pw = Math.min(Math.round(ph / 1.5), 320)
-  const px = W - PAD - 48 - pw
-  if (hasPoster) {
-    poster(ctx, { titleId: hero.titleId!, title: hero.unit }, art, px, y + 48, pw, ph, 22)
-    ctx.beginPath()
-    ctx.roundRect(px, y + 48, pw, ph, 22)
-    ctx.strokeStyle = 'rgba(255,255,255,0.2)'
-    ctx.lineWidth = 2
-    ctx.stroke()
-  }
-  const x = PAD + 48
-  const tw = (hasPoster ? px - 40 : W - PAD - 48) - x
-  badge(ctx, HIGHLIGHT_ICON[hero.id], x, y + 48, 64)
-  eyebrow(ctx, hero.label, x + 84, y + 90, C.accent, tw - 84, 22)
-
-  const start = more.length ? 160 : 240
-  const vs = fitSize(ctx, hero.value, 850, start, 64, tw)
-  ctx.letterSpacing = '-5px'
-  const vy = y + 120 + Math.round(vs * 0.76)
-  text(ctx, hero.value, x - 6, vy, ink(ctx, x, x + ctx.measureText(hero.value).width))
+/** The achievement itself: badge and label, the big figure, what it counts, and one line of detail. */
+function achievement(ctx: Ctx, h: Highlight, x: number, y: number, tw: number, maxBottom: number, start: number) {
+  badge(ctx, HIGHLIGHT_ICON[h.id], x, y, 64)
+  eyebrow(ctx, h.label, x + 84, y + 42, C.accent, tw - 84, 22)
+  const vs = fitDisplay(ctx, h.value, start, 64, tw)
+  ctx.letterSpacing = C.serif ? '-2px' : '-5px'
+  const vy = y + 96 + Math.round(vs * 0.76)
+  text(ctx, h.value, x - 4, vy, ink(ctx, x, x + ctx.measureText(h.value).width))
   ctx.letterSpacing = '0px'
-  let ly = vy + 56
-  font(ctx, 36, 750)
-  const unit = wrap(ctx, hero.unit, tw, 2)
-  for (const l of unit) {
+  let ly = vy + 62
+  font(ctx, 38, 750)
+  for (const l of wrap(ctx, h.unit, tw, 2)) {
     text(ctx, l, x, ly, C.fg)
-    ly += 44
+    ly += 46
   }
-  ly += 4
+  ly += 8
   font(ctx, 26, 500)
-  const room = Math.max(0, Math.floor((y + h - 40 - ly + 34) / 36))
-  for (const l of wrap(ctx, hero.detail, tw, Math.min(2, room))) {
+  for (const l of wrap(ctx, h.detail, tw, Math.max(0, Math.min(3, Math.floor((maxBottom - ly) / 36) + 1)))) {
     text(ctx, l, x, ly, C.fg2)
     ly += 36
   }
-
-  // Runners-up.
-  if (!more.length) return
-  const y2 = y + h + 26
-  const h2 = CONTENT_END - y2
-  const w2 = more.length === 1 ? INNER : (INNER - 24) / 2
-  more.forEach((m, i) => {
-    const x2 = PAD + i * (w2 + 24)
-    rect(ctx, x2, y2, w2, h2, 32, C.panel, C.panelLine)
-    icon(ctx, HIGHLIGHT_ICON[m.id], x2 + 32, y2 + 32, 34, C.accent)
-    eyebrow(ctx, m.label, x2 + 80, y2 + 58, C.muted, w2 - 112, 18)
-    fitSize(ctx, m.value, 800, 76, 36, w2 - 64)
-    text(ctx, m.value, x2 + 30, y2 + 148, C.fg)
-    font(ctx, 24, 600)
-    wrap(ctx, m.unit, w2 - 64, 2).forEach((l, k) => text(ctx, l, x2 + 32, y2 + 192 + k * 32, C.fg2))
-  })
 }
 
-const DRAW: Record<ShareVariant, (ctx: Ctx, d: ShareData, art?: Artwork) => void> = { top: drawTop, stats: drawStats, personality: drawPersonality, highlight: drawHighlight }
+function drawHighlight(ctx: Ctx, d: ShareData, art?: Artwork) {
+  const r = d.review
+  const hero = d.highlights[0]
+  heading(ctx, 'My highlight reel', `The best bit of my ${r.year}${soFar(r)}.`)
+  if (!hero) return
+  const y = 370
+  if (hero.titleId && art?.has(hero.titleId)) {
+    // The title it's about, big, with the achievement beside it.
+    const pw = 420
+    const ph = 630
+    featured(ctx, { titleId: hero.titleId, title: hero.unit }, art, PAD, y, pw, ph, 26)
+    const x = PAD + pw + 56
+    achievement(ctx, hero, x, y + 24, W - PAD - x, y + ph, 180)
+    return
+  }
+  // No poster: the achievement fills a panel, over a faint echo of its icon.
+  const h = CONTENT_END - y
+  const panel = ctx.createLinearGradient(PAD, y, W - PAD, y + h)
+  panel.addColorStop(0, C.serif ? 'rgba(47,125,97,0.12)' : 'rgba(47,125,97,0.26)')
+  panel.addColorStop(1, C.serif ? 'rgba(255,255,255,0.55)' : 'rgba(233,184,114,0.06)')
+  rect(ctx, PAD, y, INNER, h, 40, panel, ink(ctx, PAD, W - PAD, C.ink, y, y + h), 3)
+  ctx.save()
+  ctx.globalAlpha = 0.08
+  icon(ctx, HIGHLIGHT_ICON[hero.id], W - PAD - 380, y + h - 380, 340, C.accent, 1.5)
+  ctx.restore()
+  achievement(ctx, hero, PAD + 56, y + 64, INNER - 112, y + h - 48, 240)
+}
+
+const DRAW: Record<ShareVariant, (ctx: Ctx, d: ShareData, art?: Artwork) => void> = { title: drawTitle, top: drawTop, stats: drawStats, personality: drawPersonality, highlight: drawHighlight }
+/** Whose poster washes the background, for the cards that are about one title. */
+const BACKDROP: Record<ShareVariant, (d: ShareData) => string | undefined> = {
+  title: (d) => d.review.top[0]?.titleId,
+  top: (d) => d.review.top[0]?.titleId,
+  highlight: (d) => d.highlights[0]?.titleId,
+  stats: () => undefined,
+  personality: () => undefined,
+}
 
 export function drawReview(d: ShareData, variant: ShareVariant, art?: Artwork, theme: ShareTheme = 'midnight'): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
@@ -732,12 +785,12 @@ export function drawReview(d: ShareData, variant: ShareVariant, art?: Artwork, t
   if (!ctx) throw new Error("This browser can't make images.")
   C = PALETTES[theme]
   ctx.textBaseline = 'alphabetic'
-  frame(ctx, d.review)
+  frame(ctx, d.review, BACKDROP[variant](d), art)
   DRAW[variant](ctx, d, art)
   return canvas
 }
 
-const SLUG: Record<ShareVariant, string> = { top: 'top-five', stats: 'numbers', personality: 'personality', highlight: 'highlight' }
+const SLUG: Record<ShareVariant, string> = { title: 'title-of-the-year', top: 'top-five', stats: 'numbers', personality: 'personality', highlight: 'highlight' }
 export const fileName = (r: YearReview, variant: ShareVariant, theme: ShareTheme = 'midnight') => `watchtrack-${r.year}-${SLUG[variant]}${theme === 'daylight' ? '-light' : ''}.png`
 
 const toBlob = (canvas: HTMLCanvasElement) =>
@@ -750,7 +803,7 @@ const toBlob = (canvas: HTMLCanvasElement) =>
 export async function renderReview(d: ShareData, variant: ShareVariant, art?: Artwork, theme: ShareTheme = 'midnight'): Promise<Blob> {
   // A canvas never triggers a font download itself: ask for Figtree explicitly, then wait for anything still loading.
   if (document.fonts) {
-    await Promise.all(['500 40px Figtree', '700 40px Figtree'].map((f) => document.fonts.load(f).catch(() => [])))
+    await Promise.all(['500 40px Figtree', '700 40px Figtree', '600 40px Fraunces'].map((f) => document.fonts.load(f).catch(() => [])))
     await document.fonts.ready
   }
   try {

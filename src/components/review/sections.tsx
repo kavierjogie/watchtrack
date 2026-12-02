@@ -49,6 +49,15 @@ function Spread({ id, eyebrow, title, intro, children, className = '' }: { id: s
   )
 }
 
+/** Opens the share studio on this section's own card. */
+function ShareThis({ label, onShare, className = '' }: { label: string; onShare: () => void; className?: string }) {
+  return (
+    <button type="button" className={`btn-secondary min-h-11 rounded-full px-5 ${className}`} onClick={onShare}>
+      <Share2 className="size-4" aria-hidden /> {label}
+    </button>
+  )
+}
+
 // ---------- Cover ----------
 
 /** Where each poster sits in the cover collage: left/top/width as % of a square, and a tilt. Number one in front. */
@@ -143,7 +152,7 @@ function whyItWon(r: YearReview, t: TopTitle): string {
   return out.join(' ')
 }
 
-export function TitleOfYear({ review: r, byId }: { review: YearReview; byId: ById }) {
+export function TitleOfYear({ review: r, byId, onShare }: { review: YearReview; byId: ById; onShare: () => void }) {
   const t = r.top[0]
   if (!t) return null
   const status = t.completed ? `Completed in ${r.year}` : STATUS[byId(t.titleId)?.status ?? 'plan']
@@ -173,6 +182,7 @@ export function TitleOfYear({ review: r, byId }: { review: YearReview; byId: ByI
             <span className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-semibold">{amount(t)}</span>
             {status && <span className={`rounded-full px-4 py-1.5 text-sm font-semibold ${t.completed ? 'bg-highlight text-on-accent' : 'border border-white/15 text-fg-2'}`}>{status}</span>}
           </div>
+          <ShareThis label="Share this card" onShare={onShare} className="mt-8" />
         </div>
       </div>
     </section>
@@ -190,7 +200,7 @@ function Ranked({ t, rank, byId, big = false }: { t: TopTitle; rank: number; byI
         <p className={`font-extrabold leading-none tracking-tight ${big ? 'review-ink text-8xl sm:text-9xl' : 'text-5xl text-white drop-shadow sm:text-6xl'}`}>{rank}</p>
         <p className="mt-2 text-[11px] font-bold tracking-[0.14em] text-white/70 uppercase">{MEDIA[t.mediaType]}</p>
         <p className={`line-clamp-2 font-semibold text-white wrap-anywhere ${big ? 'text-2xl sm:text-3xl' : 'text-sm sm:text-base'}`}>{t.title}</p>
-        <p className="text-xs text-white/75 sm:text-sm">{amount(t)}</p>
+        {big && <p className="text-sm text-white/75">{amount(t)}</p>}
       </div>
     </Link>
   )
@@ -221,7 +231,6 @@ export function TopFive({ review: r, byId, onShare }: { review: YearReview; byId
           <button type="button" className="btn-primary min-h-12 rounded-full px-6 text-base" onClick={onShare}>
             <Share2 className="size-4" aria-hidden /> Share your Top {r.top.length >= 5 ? 'Five' : 'Three'}
           </button>
-          <span className="text-sm text-muted">A 1080 × 1350 card, made on this device.</span>
         </div>
       )}
     </Spread>
@@ -293,7 +302,7 @@ function bingeLine(n: number) {
   return 'Just one more, right?'
 }
 
-export function Binge({ review: r, byId }: { review: YearReview; byId: ById }) {
+export function Binge({ review: r, byId, onShare }: { review: YearReview; byId: ById; onShare?: () => void }) {
   const b = r.biggestBinge
   if (!b || b.count < BINGE_EPISODES || !byId(b.titleId)) return null
   return (
@@ -319,6 +328,7 @@ export function Binge({ review: r, byId }: { review: YearReview; byId: ById }) {
             <span key={i} className="review-bar h-full w-2.5 rounded-full bg-linear-to-t from-accent to-highlight" style={delay(i * 35)} />
           ))}
         </div>
+        {onShare && <ShareThis label="Share your highlight" onShare={onShare} className="mt-8" />}
       </div>
     </section>
   )
@@ -443,7 +453,7 @@ export function Awards({ review: r, byId }: { review: YearReview; byId: ById }) 
 
 const PERSONALITY_ICON: Record<PersonalityId, LucideIcon> = { marathon: Timer, binge: Flame, completionist: CircleCheckBig, weekend: CalendarRange, consistent: Repeat, anime: Sparkles, movies: Film, explorer: Compass, easygoing: Coffee }
 
-export function PersonalityBadge({ personality }: { personality: Persona }) {
+export function PersonalityBadge({ personality, onShare }: { personality: Persona; onShare: () => void }) {
   if (!personality) return null
   const p = personality.main
   const Icon = PERSONALITY_ICON[p.id]
@@ -474,6 +484,7 @@ export function PersonalityBadge({ personality }: { personality: Persona }) {
           })}
         </ul>
       )}
+      <ShareThis label="Share your personality" onShare={onShare} className="mt-8" />
       <details className="mx-auto mt-8 max-w-xl text-left text-xs text-muted">
         <summary className="cursor-pointer text-center font-medium text-fg-2 hover:text-fg">How this is decided</summary>
         <p className="mt-2">Fixed rules on your own watching. The highest score wins, measured as how far past its threshold you are:</p>

@@ -7,7 +7,7 @@ import { ShareStudio } from '../components/review/ShareCards'
 import { Awards, Binge, Cover, DataNotes, Finale, Genres, PersonalityBadge, Timeline, TitleOfYear, TopFive } from '../components/review/sections'
 import { listAllHistory } from '../lib/db'
 import { buildYearReview, indexHistory, reviewYears } from '../lib/review'
-import type { ShareData } from '../lib/reviewImage'
+import type { ShareData, ShareVariant } from '../lib/reviewImage'
 import { reviewHeadline, reviewHighlights, reviewInsights, watchingPersonality } from '../lib/reviewStory'
 import type { HistoryEntry } from '../lib/types'
 import { useLibrary } from '../state/library'
@@ -26,7 +26,8 @@ export function YearReviewPage() {
   const [attempt, setAttempt] = useState(0)
   // Fixed for the visit, so the numbers don't shift while you read (and "so far" means when you opened it).
   const [now] = useState(() => Date.now())
-  const [sharing, setSharing] = useState(false)
+  // Which card the share studio opens on; null while it's closed.
+  const [sharing, setSharing] = useState<ShareVariant | null>(null)
 
   useEffect(() => {
     let live = true
@@ -51,7 +52,8 @@ export function YearReviewPage() {
   const personality = useMemo(() => (review ? watchingPersonality(review) : null), [review])
   // The one comparison worth a line: only when last year has enough logged to compare fairly.
   const compare = useMemo(() => (review ? (reviewInsights(review).find((i) => i.id === 'compare')?.text ?? null) : null), [review])
-  const highlights = useMemo(() => (review ? reviewHighlights(review) : []), [review])
+  // The most-watched title has its own card (Anime of the Year), so the Highlight Reel leads with something else.
+  const highlights = useMemo(() => (review ? reviewHighlights(review).filter((h) => h.id !== 'title') : []), [review])
   const share = useMemo<ShareData | null>(() => (review ? { review, personality, highlights } : null), [review, personality, highlights])
   // Only these posters go on the cards: the top titles, and the lead highlight's title.
   const shareTitles = useMemo(() => {
@@ -107,17 +109,18 @@ export function YearReviewPage() {
     <div className="review-stage relative -mx-4 overflow-hidden text-fg sm:mx-auto sm:max-w-6xl sm:rounded-[2rem] sm:border sm:border-white/6 sm:shadow-pop">
       <Cover review={review} headline={reviewHeadline(review, personality?.main ?? null)} byId={lib.byId} years={years} year={year} onYear={chooseYear} />
       <div className="space-y-28 px-5 pb-12 pt-6 sm:space-y-36 sm:px-10">
-        <TitleOfYear review={review} byId={lib.byId} />
-        <TopFive review={review} byId={lib.byId} onShare={() => setSharing(true)} />
+        <TitleOfYear review={review} byId={lib.byId} onShare={() => setSharing('title')} />
+        <TopFive review={review} byId={lib.byId} onShare={() => setSharing('top')} />
         <Timeline review={review} byId={lib.byId} />
-        <Binge review={review} byId={lib.byId} />
+        {/* The binge gets a share button only when it's the year's lead highlight, so the card matches the section. */}
+        <Binge review={review} byId={lib.byId} onShare={highlights[0]?.id === 'binge' ? () => setSharing('highlight') : undefined} />
         <Genres review={review} byId={lib.byId} />
         <Awards review={review} byId={lib.byId} />
-        <PersonalityBadge personality={personality} />
-        <Finale review={review} byId={lib.byId} compare={compare} onShare={() => setSharing(true)} />
+        <PersonalityBadge personality={personality} onShare={() => setSharing('personality')} />
+        <Finale review={review} byId={lib.byId} compare={compare} onShare={() => setSharing('stats')} />
         <DataNotes review={review} undated={index.undated} duplicates={index.duplicates} />
       </div>
-      <AnimatePresence>{sharing && <ShareStudio key={year} data={share} titles={shareTitles} onClose={() => setSharing(false)} />}</AnimatePresence>
+      <AnimatePresence>{sharing && <ShareStudio key={year} data={share} titles={shareTitles} initial={sharing} onClose={() => setSharing(null)} />}</AnimatePresence>
     </div>
   )
 }
