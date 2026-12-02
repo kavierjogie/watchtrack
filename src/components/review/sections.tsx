@@ -1,7 +1,7 @@
 import { ArrowDown, CalendarRange, Check, CircleCheckBig, Coffee, Compass, Film, Flame, Info, Repeat, Share2, Sparkles, Timer, Trophy, type LucideIcon } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BINGE_EPISODES, formatDay, monthState, MONTHS, type TopTitle, type YearReview } from '../../lib/review'
+import { BINGE_EPISODES, formatDay, genreStacks, topGenres, monthState, MONTHS, type TopTitle, type YearReview } from '../../lib/review'
 import { PERSONALITY_RULES, type Personality, type PersonalityId } from '../../lib/reviewStory'
 import type { MediaType, Title } from '../../lib/types'
 import { Logo } from '../Logo'
@@ -302,7 +302,7 @@ function bingeLine(n: number) {
   return 'Just one more, right?'
 }
 
-export function Binge({ review: r, byId, onShare }: { review: YearReview; byId: ById; onShare?: () => void }) {
+export function Binge({ review: r, byId }: { review: YearReview; byId: ById }) {
   const b = r.biggestBinge
   if (!b || b.count < BINGE_EPISODES || !byId(b.titleId)) return null
   return (
@@ -328,7 +328,6 @@ export function Binge({ review: r, byId, onShare }: { review: YearReview; byId: 
             <span key={i} className="review-bar h-full w-2.5 rounded-full bg-linear-to-t from-accent to-highlight" style={delay(i * 35)} />
           ))}
         </div>
-        {onShare && <ShareThis label="Share your highlight" onShare={onShare} className="mt-8" />}
       </div>
     </section>
   )
@@ -336,18 +335,11 @@ export function Binge({ review: r, byId, onShare }: { review: YearReview; byId: 
 
 // ---------- Genres ----------
 
-export function Genres({ review: r, byId }: { review: YearReview; byId: ById }) {
-  const picks = r.genres.filter((g) => g.titles >= 2).slice(0, 3)
-  if (r.genreTitles < 3 || picks.length < 2) return null
+export function Genres({ review: r, byId, onShare }: { review: YearReview; byId: ById; onShare: () => void }) {
+  const picks = topGenres(r)
+  if (!picks.length) return null
   const fan = ['z-0 -rotate-8 -translate-x-[22%]', 'z-0 rotate-8 translate-x-[22%]', 'z-10']
-  // Each genre leads with a title no earlier genre led with, so the stacks don't all share a front poster.
-  const led = new Set<string>()
-  const fronts = picks.map((g) => {
-    const ids = g.titleIds.filter((id) => byId(id))
-    const ordered = [...ids.filter((id) => !led.has(id)), ...ids.filter((id) => led.has(id))].slice(0, 3)
-    if (ordered[0]) led.add(ordered[0])
-    return ordered
-  })
+  const fronts = genreStacks(picks, (id) => !!byId(id))
   return (
     <Spread id="yr-genres" eyebrow="Your top genres" title="What you were into">
       <ol className="grid grid-cols-3 gap-3 sm:gap-8">
@@ -372,6 +364,9 @@ export function Genres({ review: r, byId }: { review: YearReview; byId: ById }) 
           )
         })}
       </ol>
+      <div className="mt-10 flex justify-center">
+        <ShareThis label="Share your genres" onShare={onShare} />
+      </div>
     </Spread>
   )
 }

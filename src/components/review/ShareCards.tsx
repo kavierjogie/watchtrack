@@ -2,6 +2,7 @@ import { Copy, Download, Lock, Moon, RefreshCw, Share2, ShieldCheck, Sun } from 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import { errMsg } from '../../lib/format'
+import { topGenres } from '../../lib/review'
 import type { Artwork, ShareData, ShareTheme, ShareVariant } from '../../lib/reviewImage'
 import type { Title } from '../../lib/types'
 import { Modal } from '../Modal'
@@ -47,18 +48,18 @@ const CARDS: CardInfo[] = [
     locked: () => null,
   },
   {
+    id: 'genres',
+    label: () => 'Your Top Genres',
+    peek: (d) => topGenres(d.review)[0]?.name ?? '',
+    blurb: 'What you were into: your top genres, each with the posters behind it.',
+    locked: (d) => (topGenres(d.review).length ? null : 'Needs 2+ genres across 3+ titles'),
+  },
+  {
     id: 'personality',
     label: () => 'The Personality',
     peek: (d) => d.personality?.main.name ?? '',
     blurb: 'Your viewing identity and the one number that earned it.',
     locked: (d) => (d.personality ? null : 'Log 10+ watches on 3+ days'),
-  },
-  {
-    id: 'highlight',
-    label: () => 'The Highlight Reel',
-    peek: (d) => d.highlights[0]?.label ?? '',
-    blurb: 'Your standout achievement of the year, from your own records.',
-    locked: (d) => (d.highlights.length ? null : 'Needs a streak, binge or big month'),
   },
 ]
 

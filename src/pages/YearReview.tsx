@@ -6,9 +6,9 @@ import { EmptyState } from '../components/cards'
 import { ShareStudio } from '../components/review/ShareCards'
 import { Awards, Binge, Cover, DataNotes, Finale, Genres, PersonalityBadge, Timeline, TitleOfYear, TopFive } from '../components/review/sections'
 import { listAllHistory } from '../lib/db'
-import { buildYearReview, indexHistory, reviewYears } from '../lib/review'
+import { buildYearReview, genreStacks, indexHistory, reviewYears, topGenres } from '../lib/review'
 import type { ShareData, ShareVariant } from '../lib/reviewImage'
-import { reviewHeadline, reviewHighlights, reviewInsights, watchingPersonality } from '../lib/reviewStory'
+import { reviewHeadline, reviewInsights, watchingPersonality } from '../lib/reviewStory'
 import type { HistoryEntry } from '../lib/types'
 import { useLibrary } from '../state/library'
 
@@ -52,15 +52,13 @@ export function YearReviewPage() {
   const personality = useMemo(() => (review ? watchingPersonality(review) : null), [review])
   // The one comparison worth a line: only when last year has enough logged to compare fairly.
   const compare = useMemo(() => (review ? (reviewInsights(review).find((i) => i.id === 'compare')?.text ?? null) : null), [review])
-  // The most-watched title has its own card (Anime of the Year), so the Highlight Reel leads with something else.
-  const highlights = useMemo(() => (review ? reviewHighlights(review).filter((h) => h.id !== 'title') : []), [review])
-  const share = useMemo<ShareData | null>(() => (review ? { review, personality, highlights } : null), [review, personality, highlights])
-  // Only these posters go on the cards: the top titles, and the lead highlight's title.
+  const share = useMemo<ShareData | null>(() => (review ? { review, personality } : null), [review, personality])
+  // Only these posters go on the cards: the top titles, and the ones fronting each top genre.
   const shareTitles = useMemo(() => {
     const ids = new Set(review?.top.map((t) => t.titleId))
-    if (highlights[0]?.titleId) ids.add(highlights[0].titleId)
+    if (review) for (const id of genreStacks(topGenres(review), (id) => !!lib.byId(id)).flat()) ids.add(id)
     return [...ids].map((id) => lib.byId(id))
-  }, [review, highlights, lib])
+  }, [review, lib])
 
   const chooseYear = useCallback((y: number) => setParams(y === years[0] ? {} : { year: String(y) }, { replace: true }), [setParams, years])
 
@@ -112,9 +110,8 @@ export function YearReviewPage() {
         <TitleOfYear review={review} byId={lib.byId} onShare={() => setSharing('title')} />
         <TopFive review={review} byId={lib.byId} onShare={() => setSharing('top')} />
         <Timeline review={review} byId={lib.byId} />
-        {/* The binge gets a share button only when it's the year's lead highlight, so the card matches the section. */}
-        <Binge review={review} byId={lib.byId} onShare={highlights[0]?.id === 'binge' ? () => setSharing('highlight') : undefined} />
-        <Genres review={review} byId={lib.byId} />
+        <Binge review={review} byId={lib.byId} />
+        <Genres review={review} byId={lib.byId} onShare={() => setSharing('genres')} />
         <Awards review={review} byId={lib.byId} />
         <PersonalityBadge personality={personality} onShare={() => setSharing('personality')} />
         <Finale review={review} byId={lib.byId} compare={compare} onShare={() => setSharing('stats')} />

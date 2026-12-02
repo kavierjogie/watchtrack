@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { buildYearReview, indexHistory, type YearReview } from './review'
+import { buildYearReview, indexHistory, topGenres, type YearReview } from './review'
 import { drawReview, fileName, fit, FOOTER_TOP, H, SITE_HOST, topCount, wrap, W, type Artwork, type ShareData, type ShareTheme, type ShareVariant } from './reviewImage'
-import { reviewHighlights, watchingPersonality } from './reviewStory'
+import { watchingPersonality } from './reviewStory'
 import { createTitle } from './titles'
 import type { HistoryEntry, MediaType, Title } from './types'
 
@@ -20,6 +20,9 @@ interface Drawn {
 }
 function fakeContext() {
   const drawn: Drawn[] = []
+  // translate() is tracked (rotation is small and ignored) so text drawn in a moved frame lands where it really does.
+  let origin = [0, 0]
+  const saved: number[][] = []
   const ctx = {
     font: '500 16px sans-serif',
     textAlign: 'left' as CanvasTextAlign,
@@ -37,12 +40,16 @@ function fakeContext() {
     },
     fillText(s: string, x: number, y: number) {
       const size = Number(/(\d+)px/.exec(this.font)?.[1] ?? 16)
-      drawn.push({ text: s, x, y, size, width: this.measureText(s).width, align: this.textAlign })
+      drawn.push({ text: s, x: x + origin[0], y: y + origin[1], size, width: this.measureText(s).width, align: this.textAlign })
     },
     createRadialGradient: () => ({ addColorStop() {} }),
     createLinearGradient: () => ({ addColorStop() {} }),
-    save() {},
-    restore() {},
+    save() {
+      saved.push(origin)
+    },
+    restore() {
+      origin = saved.pop() ?? [0, 0]
+    },
     clip() {},
     drawImage() {
       this.images++
@@ -56,7 +63,10 @@ function fakeContext() {
     lineTo() {},
     closePath() {},
     arc() {},
-    translate() {},
+    translate(x: number, y: number) {
+      origin = [origin[0] + x, origin[1] + y]
+    },
+    rotate() {},
     scale() {},
     globalAlpha: 1,
   }
@@ -83,19 +93,20 @@ const ep = (t: Title, when: string, kind: HistoryEntry['kind'] = 'episode'): His
 
 function data(titles: Title[], history: HistoryEntry[]): ShareData {
   const review = buildYearReview(indexHistory(titles, history), 2026, new Date(2027, 0, 10).getTime()) as YearReview
-  return { review, personality: watchingPersonality(review), highlights: reviewHighlights(review) }
+  return { review, personality: watchingPersonality(review) }
 }
 
 const LONG = 'The Extraordinarily Long Official English Title Of A Light Novel Adaptation That Never Seems To End: Season 2'
 function busyYear(): ShareData {
-  const shows = [make(LONG, 'anime'), make('Frieren', 'anime'), make('Severance', 'tv'), make('Pluribus', 'tv'), make('Dandadan', 'anime'), make('Dune', 'movie')]
+  const g = (...genres: string[]) => ({ genres })
+  const shows = [make(LONG, 'anime', g('Action', 'Fantasy')), make('Frieren', 'anime', g('Fantasy', 'Adventure')), make('Severance', 'tv', g('Drama', 'Mystery')), make('Pluribus', 'tv', g('Drama', 'Science Fiction')), make('Dandadan', 'anime', g('Action', 'Comedy')), make('Dune', 'movie', g('Science Fiction', 'Adventure'))]
   const history: HistoryEntry[] = []
   for (let d = 0; d < 300; d += 2) for (let k = 0; k < (d % 7) + 1; k++) history.push(ep(shows[(d + k) % 5], new Date(2026, 0, 1 + d, 18, k * 25).toISOString()))
   history.push(ep(shows[5], at(2026, 6, 6), 'movie'))
   return data(shows, history)
 }
 
-const VARIANTS: ShareVariant[] = ['title', 'top', 'stats', 'personality', 'highlight']
+const VARIANTS: ShareVariant[] = ['title', 'top', 'stats', 'genres', 'personality']
 const THEMES: ShareTheme[] = ['midnight', 'daylight']
 const words = () => drawn.map((t) => t.text).join(' ')
 
@@ -194,13 +205,17 @@ describe('share cards', () => {
     expect(drawn.map((x) => x.text)).toContain(d.personality!.main.stat.value)
   })
 
-  it('gives the highlight reel to the one best highlight', () => {
+  it('shows the top genres with their posters, the same picks as the page', () => {
     const d = busyYear()
-    expect(d.highlights.length).toBeGreaterThan(1)
-    drawReview(d, 'highlight')
+    const picks = topGenres(d.review)
+    expect(picks.length).toBeGreaterThanOrEqual(2)
+    drawReview(d, 'genres')
     const texts = drawn.map((x) => x.text)
-    expect(texts).toContain(d.highlights[0].value)
-    expect(words()).toContain(d.highlights[0].label.toUpperCase())
+    for (const p of picks) {
+      expect(texts).toContain(p.name)
+      expect(texts).toContain(`${p.titles} titles`)
+    }
+    expect(words()).toContain('MY TOP GENRES')
   })
 
   it('works for a tiny year, a movies-only year, and a year still going', () => {
@@ -212,7 +227,7 @@ describe('share cards', () => {
     expect(drawn.some((x) => x.text === 'movies')).toBe(true)
     const going = buildYearReview(indexHistory([t], [ep(t, at(2026, 2, 1))]), 2026, new Date(2026, 5, 1).getTime())!
     drawn.length = 0
-    drawReview({ review: going, personality: null, highlights: [] }, 'stats')
+    drawReview({ review: going, personality: null }, 'stats')
     expect(words()).toContain('so far')
   })
 

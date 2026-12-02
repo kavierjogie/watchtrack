@@ -597,3 +597,23 @@ export function formatDay(day: string, withYear = false): string {
   const [y, mo, d] = parts(day)
   return new Date(y, mo - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) })
 }
+
+/**
+ * The year's top genres, for the page's "What you were into" and its share card: up to three genres with 2+ titles
+ * each, and only when there are at least two of them across 3+ titles with genres. Empty otherwise.
+ */
+export function topGenres(r: YearReview) {
+  const picks = r.genres.filter((g) => g.titles >= 2).slice(0, 3)
+  return r.genreTitles < 3 || picks.length < 2 ? [] : picks
+}
+
+/** Up to three title ids per genre, each genre led by a title no earlier genre led with, so the stacks don't share a front poster. */
+export function genreStacks(picks: YearReview['genres'], keep: (id: string) => boolean = () => true): string[][] {
+  const led = new Set<string>()
+  return picks.map((g) => {
+    const ids = g.titleIds.filter(keep)
+    const ordered = [...ids.filter((id) => !led.has(id)), ...ids.filter((id) => led.has(id))].slice(0, 3)
+    if (ordered[0]) led.add(ordered[0])
+    return ordered
+  })
+}

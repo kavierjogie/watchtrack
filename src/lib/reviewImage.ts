@@ -1,7 +1,7 @@
 import { getImage } from './db'
 import { publicPosterUrl } from './posters'
-import type { TopTitle, YearReview } from './review'
-import type { Highlight, HighlightId, Personality, PersonalityId } from './reviewStory'
+import { genreStacks, topGenres, type TopTitle, type YearReview } from './review'
+import type { Personality, PersonalityId } from './reviewStory'
 import { SITE_URL } from './share'
 import type { MediaType, Title } from './types'
 
@@ -13,13 +13,12 @@ import type { MediaType, Title } from './types'
  * lettered tile instead. Nothing about you is sent anywhere.
  */
 
-export type ShareVariant = 'title' | 'top' | 'stats' | 'personality' | 'highlight'
+export type ShareVariant = 'title' | 'top' | 'stats' | 'genres' | 'personality'
 export type ShareTheme = 'midnight' | 'daylight'
 
 export interface ShareData {
   review: YearReview
   personality: { main: Personality; also: Personality[] } | null
-  highlights: Highlight[]
 }
 
 type Art = ImageBitmap | HTMLImageElement
@@ -249,7 +248,6 @@ const PERSONALITY_ICON: Record<PersonalityId, IconName> = {
   explorer: 'compass',
   easygoing: 'coffee',
 }
-const HIGHLIGHT_ICON: Record<HighlightId, IconName> = { title: 'crown', binge: 'timer', streak: 'flame', month: 'heart', finished: 'check', genre: 'compass', milestone: 'milestone', furthest: 'trophy' }
 
 function icon(ctx: Ctx, name: IconName, x: number, y: number, size: number, color: string | CanvasGradient, stroke = 2) {
   if (typeof Path2D === 'undefined') return
@@ -642,7 +640,7 @@ function drawStats(ctx: Ctx, d: ShareData, art?: Artwork) {
   strip.forEach((t, i) => featured(ctx, t, art, PAD + (INNER - total) / 2 + i * (pw + gap), CONTENT_END - ph, pw, ph, 16))
 }
 
-// ---------- 4. The Personality ----------
+// ---------- 5. The Personality ----------
 
 function drawPersonality(ctx: Ctx, d: ShareData) {
   const p = d.personality
@@ -714,65 +712,60 @@ function drawPersonality(ctx: Ctx, d: ShareData) {
   }
 }
 
-// ---------- 5. The Highlight Reel ----------
+// ---------- 4. Top genres ----------
 
-/** The achievement itself: badge and label, the big figure, what it counts, and one line of detail. */
-function achievement(ctx: Ctx, h: Highlight, x: number, y: number, tw: number, maxBottom: number, start: number) {
-  badge(ctx, HIGHLIGHT_ICON[h.id], x, y, 64)
-  eyebrow(ctx, h.label, x + 84, y + 42, C.accent, tw - 84, 22)
-  const vs = fitDisplay(ctx, h.value, start, 64, tw)
-  ctx.letterSpacing = C.serif ? '-2px' : '-5px'
-  const vy = y + 96 + Math.round(vs * 0.76)
-  text(ctx, h.value, x - 4, vy, ink(ctx, x, x + ctx.measureText(h.value).width))
-  ctx.letterSpacing = '0px'
-  let ly = vy + 62
-  font(ctx, 38, 750)
-  for (const l of wrap(ctx, h.unit, tw, 2)) {
-    text(ctx, l, x, ly, C.fg)
-    ly += 46
+/** One genre's posters, fanned: the front one straight, the two behind it smaller and tilted out to either side. */
+function fan(ctx: Ctx, ids: string[], r: YearReview, art: Artwork | undefined, cx: number, y: number, w: number, h: number) {
+  const name = (id: string) => r.watched.find((t) => t.titleId === id)?.title ?? '?'
+  const back = [
+    [ids[1], -1],
+    [ids[2], 1],
+  ] as const
+  for (const [id, side] of back) {
+    if (!id) continue
+    const bw = w * 0.86
+    const bh = h * 0.86
+    ctx.save()
+    ctx.translate(cx + side * w * 0.2, y + h * 0.56)
+    ctx.rotate((side * 8 * Math.PI) / 180)
+    featured(ctx, { titleId: id, title: name(id) }, art, -bw / 2, -bh / 2, bw, bh, 18)
+    ctx.restore()
   }
-  ly += 8
-  font(ctx, 26, 500)
-  for (const l of wrap(ctx, h.detail, tw, Math.max(0, Math.min(3, Math.floor((maxBottom - ly) / 36) + 1)))) {
-    text(ctx, l, x, ly, C.fg2)
-    ly += 36
-  }
+  featured(ctx, { titleId: ids[0], title: name(ids[0]) }, art, cx - w / 2, y, w, h, 20)
 }
 
-function drawHighlight(ctx: Ctx, d: ShareData, art?: Artwork) {
+function drawGenres(ctx: Ctx, d: ShareData, art?: Artwork) {
   const r = d.review
-  const hero = d.highlights[0]
-  heading(ctx, 'My highlight reel', `The best bit of my ${r.year}${soFar(r)}.`)
-  if (!hero) return
-  const y = 370
-  if (hero.titleId && art?.has(hero.titleId)) {
-    // The title it's about, big, with the achievement beside it.
-    const pw = 420
-    const ph = 630
-    featured(ctx, { titleId: hero.titleId, title: hero.unit }, art, PAD, y, pw, ph, 26)
-    const x = PAD + pw + 56
-    achievement(ctx, hero, x, y + 24, W - PAD - x, y + ph, 180)
-    return
-  }
-  // No poster: the achievement fills a panel, over a faint echo of its icon.
-  const h = CONTENT_END - y
-  const panel = ctx.createLinearGradient(PAD, y, W - PAD, y + h)
-  panel.addColorStop(0, C.serif ? 'rgba(47,125,97,0.12)' : 'rgba(47,125,97,0.26)')
-  panel.addColorStop(1, C.serif ? 'rgba(255,255,255,0.55)' : 'rgba(233,184,114,0.06)')
-  rect(ctx, PAD, y, INNER, h, 40, panel, ink(ctx, PAD, W - PAD, C.ink, y, y + h), 3)
-  ctx.save()
-  ctx.globalAlpha = 0.08
-  icon(ctx, HIGHLIGHT_ICON[hero.id], W - PAD - 380, y + h - 380, 340, C.accent, 1.5)
-  ctx.restore()
-  achievement(ctx, hero, PAD + 56, y + 64, INNER - 112, y + h - 48, 240)
+  heading(ctx, 'My top genres', `What I was into in ${r.year}${soFar(r)}.`)
+  const picks = topGenres(r)
+  if (!picks.length) return
+  const stacks = genreStacks(picks)
+  const gap = 40
+  const cw = (INNER - gap * 2) / 3
+  const pw = Math.round(cw * 0.86)
+  const ph = Math.round(pw * 1.5)
+  // The stacks, names and counts, centred between the heading and the sign-off.
+  const block = ph + 40 + 96 + 44
+  const y = Math.round(372 + Math.max(0, (CONTENT_END - 372 - block) / 2))
+  const total = picks.length * cw + (picks.length - 1) * gap
+  picks.forEach((g, i) => {
+    const cx = PAD + (INNER - total) / 2 + i * (cw + gap) + cw / 2
+    if (stacks[i][0]) fan(ctx, stacks[i], r, art, cx, y, pw, ph)
+    const ny = y + ph + 40 + 60
+    fitDisplay(ctx, g.name, 52, 30, cw)
+    const nw = ctx.measureText(g.name).width
+    text(ctx, fit(ctx, g.name, cw), cx, ny, i === 0 ? ink(ctx, cx - nw / 2, cx + nw / 2) : C.fg, 'center')
+    font(ctx, 24, 600)
+    text(ctx, g.titles === 1 ? '1 title' : `${g.titles} titles`, cx, ny + 44, C.muted, 'center')
+  })
 }
 
-const DRAW: Record<ShareVariant, (ctx: Ctx, d: ShareData, art?: Artwork) => void> = { title: drawTitle, top: drawTop, stats: drawStats, personality: drawPersonality, highlight: drawHighlight }
+const DRAW: Record<ShareVariant, (ctx: Ctx, d: ShareData, art?: Artwork) => void> = { title: drawTitle, top: drawTop, stats: drawStats, genres: drawGenres, personality: drawPersonality }
 /** Whose poster washes the background, for the cards that are about one title. */
 const BACKDROP: Record<ShareVariant, (d: ShareData) => string | undefined> = {
   title: (d) => d.review.top[0]?.titleId,
   top: (d) => d.review.top[0]?.titleId,
-  highlight: (d) => d.highlights[0]?.titleId,
+  genres: (d) => genreStacks(topGenres(d.review))[0]?.[0],
   stats: () => undefined,
   personality: () => undefined,
 }
@@ -790,7 +783,7 @@ export function drawReview(d: ShareData, variant: ShareVariant, art?: Artwork, t
   return canvas
 }
 
-const SLUG: Record<ShareVariant, string> = { title: 'title-of-the-year', top: 'top-five', stats: 'numbers', personality: 'personality', highlight: 'highlight' }
+const SLUG: Record<ShareVariant, string> = { title: 'title-of-the-year', top: 'top-five', stats: 'numbers', personality: 'personality', genres: 'genres' }
 export const fileName = (r: YearReview, variant: ShareVariant, theme: ShareTheme = 'midnight') => `watchtrack-${r.year}-${SLUG[variant]}${theme === 'daylight' ? '-light' : ''}.png`
 
 const toBlob = (canvas: HTMLCanvasElement) =>
