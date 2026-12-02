@@ -4,16 +4,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { EmptyState } from '../components/cards'
 import { ShareStudio } from '../components/review/ShareCards'
+import { Story } from '../components/review/Story'
 import { Awards, Binge, Cover, DataNotes, Finale, Genres, PersonalityBadge, Timeline, TitleOfYear, TopFive } from '../components/review/sections'
 import { listAllHistory } from '../lib/db'
-import { buildYearReview, genreStacks, indexHistory, reviewYears, topGenres } from '../lib/review'
+import { buildYearReview, genreStacks, indexHistory, reviewYears, topGenres, watchingRace } from '../lib/review'
 import type { ShareData, ShareVariant } from '../lib/reviewImage'
 import { reviewHeadline, reviewInsights, watchingPersonality } from '../lib/reviewStory'
 import type { HistoryEntry } from '../lib/types'
 import { useLibrary } from '../state/library'
 
 /**
- * Your year in WatchTrack, told in posters: a cover, the title of the year, the Top Five (the share card's centrepiece),
+ * Your year in WatchTrack. It opens as a story (components/review/Story.tsx): full-screen chapters you tap through.
+ * Closing it, or opening /review?view=report, leaves the full report: told in posters: a cover, the title of the year, the Top Five (the share card's centrepiece),
  * a poster timeline, the biggest binge, genres, awards, a personality badge and a closing wall. Sections with nothing
  * true to say are left out. Everything is worked out on this device from the watch history (lib/review.ts for the
  * numbers, lib/reviewStory.ts for the words); this page only lays it out.
@@ -28,6 +30,8 @@ export function YearReviewPage() {
   const [now] = useState(() => Date.now())
   // Which card the share studio opens on; null while it's closed.
   const [sharing, setSharing] = useState<ShareVariant | null>(null)
+  // The story is the way in; ?view=report goes straight to the full report.
+  const [story, setStory] = useState(() => params.get('view') !== 'report')
 
   useEffect(() => {
     let live = true
@@ -52,14 +56,20 @@ export function YearReviewPage() {
   const personality = useMemo(() => (review ? watchingPersonality(review) : null), [review])
   // The one comparison worth a line: only when last year has enough logged to compare fairly.
   const compare = useMemo(() => (review ? (reviewInsights(review).find((i) => i.id === 'compare')?.text ?? null) : null), [review])
-  const share = useMemo<ShareData | null>(() => (review ? { review, personality } : null), [review, personality])
-  // Only these posters go on the cards: the top titles, and the ones fronting each top genre.
+  const race = useMemo(() => (index && review ? watchingRace(index, review) : null), [index, review])
+  const headline = useMemo(() => (review ? reviewHeadline(review, personality?.main ?? null) : ''), [review, personality])
+  // All-time, to set the year's completions against: series marked completed, whenever that was.
+  const allTimeCompleted = useMemo(() => lib.titles.filter((t) => t.status === 'completed' && t.mediaType !== 'movie').length, [lib.titles])
+  const share = useMemo<ShareData | null>(() => (review ? { review, personality, race } : null), [review, personality, race])
+  // Only these posters go on the cards: the top titles, the biggest binge, and the ones fronting each top genre.
   const shareTitles = useMemo(() => {
     const ids = new Set(review?.top.map((t) => t.titleId))
+    if (review?.biggestBinge) ids.add(review.biggestBinge.titleId)
     if (review) for (const id of genreStacks(topGenres(review), (id) => !!lib.byId(id)).flat()) ids.add(id)
     return [...ids].map((id) => lib.byId(id))
   }, [review, lib])
 
+  const closeStory = useCallback(() => setStory(false), [])
   const chooseYear = useCallback((y: number) => setParams(y === years[0] ? {} : { year: String(y) }, { replace: true }), [setParams, years])
 
   if (failed)
@@ -105,7 +115,7 @@ export function YearReviewPage() {
 
   return (
     <div className="review-stage relative -mx-4 overflow-hidden text-fg sm:mx-auto sm:max-w-6xl sm:rounded-[2rem] sm:border sm:border-white/6 sm:shadow-pop">
-      <Cover review={review} headline={reviewHeadline(review, personality?.main ?? null)} byId={lib.byId} years={years} year={year} onYear={chooseYear} />
+      <Cover review={review} headline={headline} byId={lib.byId} years={years} year={year} onYear={chooseYear} onPlay={() => setStory(true)} />
       <div className="space-y-28 px-5 pb-12 pt-6 sm:space-y-36 sm:px-10">
         <TitleOfYear review={review} byId={lib.byId} onShare={() => setSharing('title')} />
         <TopFive review={review} byId={lib.byId} onShare={() => setSharing('top')} />
@@ -117,6 +127,9 @@ export function YearReviewPage() {
         <Finale review={review} byId={lib.byId} compare={compare} onShare={() => setSharing('stats')} />
         <DataNotes review={review} undated={index.undated} duplicates={index.duplicates} />
       </div>
+      {story && (
+        <Story key={year} review={review} race={race} personality={personality} headline={headline} byId={lib.byId} allTimeCompleted={allTimeCompleted} paused={!!sharing} onShare={setSharing} onClose={closeStory} />
+      )}
       <AnimatePresence>{sharing && <ShareStudio key={year} data={share} titles={shareTitles} initial={sharing} onClose={() => setSharing(null)} />}</AnimatePresence>
     </div>
   )

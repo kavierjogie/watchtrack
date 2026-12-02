@@ -1,4 +1,5 @@
-import { formatDay, MONTHS, percentChange, toHours, WEEKDAYS, type YearReview } from './review'
+import { BINGE_EPISODES, formatDay, MONTHS, percentChange, toHours, WEEKDAYS, type TopTitle, type YearReview } from './review'
+import type { Title } from './types'
 
 /**
  * The words around the numbers: a watching personality, personal insights and the headline. Every line is
@@ -53,11 +54,13 @@ export const PERSONALITY_RULES: { id: PersonalityId; name: string; tagline: stri
     id: 'completionist',
     name: 'The Completionist',
     tagline: 'You finish what you start.',
-    rule: '4+ series completed, and at least 40% of the series you watched',
+    rule: '4+ series watched and completed this year, at least 40% of the series you watched',
     test: (r) => {
-      const done = r.stats.completedSeries
+      // Only series both watched and finished this year: one marked completed without a logged episode this year
+      // would otherwise push the share past 100%.
+      const done = r.watched.filter((t) => t.completed && t.mediaType !== 'movie').length
       const share = r.seriesWatched ? done / r.seriesWatched : 0
-      return done >= 4 && share >= 0.4 ? { score: share / 0.4, stat: { value: done.toLocaleString(), label: `series completed, ${pct(Math.min(1, share))} of those you watched` }, reason: `You completed ${plural(done, 'series', 'series')}: ${pct(Math.min(1, share))} of the ${plural(r.seriesWatched, 'series', 'series')} you watched this year.` } : null
+      return done >= 4 && share >= 0.4 ? { score: share / 0.4, stat: { value: done.toLocaleString(), label: `series completed, ${pct(share)} of those you watched` }, reason: `You completed ${plural(done, 'series', 'series')}: ${pct(share)} of the ${plural(r.seriesWatched, 'series', 'series')} you watched this year.` } : null
     },
   },
   {
@@ -206,4 +209,72 @@ export function reviewHeadline(r: YearReview, personality: Personality | null): 
   if (!r.stats.episodes) return `Your ${r.year}, one movie at a time.`
   if (r.stats.episodes >= 300) return 'Your year, measured in episodes.'
   return r.inProgress ? `Your ${r.year}, one episode at a time.` : `You watched your way through ${r.year}.`
+}
+
+// ---------- Why it won, the binge, and the awards ----------
+
+/** A line for the biggest binge, by its size. */
+export function bingeLine(n: number): string {
+  if (n >= 12) return 'That’s not a binge, that’s a season.'
+  if (n >= 8) return 'Snacks were had. Sleep was not.'
+  return 'Just one more, right?'
+}
+
+
+/** Why the title of the year won, from its own numbers: how often you came back, and how far ahead of the rest it was. */
+export function whyItWon(r: YearReview, t: TopTitle): string {
+  const out: string[] = []
+  if (t.days > 1) out.push(`You came back to it on ${t.days} different days, from ${formatDay(t.first)} to ${formatDay(t.last)}.`)
+  else if (t.count > 1) out.push(`All of it in a single day, on ${formatDay(t.first)}.`)
+  else out.push(`Watched on ${formatDay(t.first)}.`)
+  const total = t.mediaType === 'movie' ? r.stats.movies : r.stats.episodes
+  const second = r.top[1]
+  if (second && t.count >= second.count * 2) out.push('Nothing else came close.')
+  else if (r.titles > 1 && total && t.count / total >= 0.25) out.push(`That’s ${Math.round((t.count / total) * 100)}% of every ${t.mediaType === 'movie' ? 'movie' : 'episode'} you watched.`)
+  return out.join(' ')
+}
+
+export interface Award {
+  id: string
+  label: string
+  /** 'title' awards go to one title each; 'record' awards are about the year (a day, a month, a streak). */
+  kind: 'title' | 'record'
+  /** The title it's for, when there is one. */
+  titleId: string | null
+  /** The record's headline number or name ("34", "March"). */
+  value?: string
+  line: string
+}
+
+/**
+ * Small, true awards: each only when the data backs it. Title awards go one per title (the first one it earned);
+ * records follow. `byId` supplies ratings and leaves out deleted titles.
+ */
+export function reviewAwards(r: YearReview, byId: (id: string) => Pick<Title, 'rating'> | undefined): Award[] {
+  const titles: Award[] = [{ id: 'first', label: 'Opened the year', kind: 'title', titleId: r.first.titleId, line: `Your first watch, ${formatDay(r.first.day)}` }]
+  const fresh = r.started.find((s) => s.titleId !== r.first.titleId)
+  if (fresh) titles.push({ id: 'started', label: 'First new series', kind: 'title', titleId: fresh.titleId, line: `Started from episode 1 on ${formatDay(fresh.day)}` })
+  const done = r.completedTitles.find((id) => byId(id))
+  if (done) titles.push({ id: 'finished', label: 'First series finished', kind: 'title', titleId: done, line: `The first series you completed ${r.inProgress ? 'this year' : `in ${r.year}`}` })
+  const movies = r.watched.filter((t) => t.mediaType === 'movie')
+  const rating = (id: string) => byId(id)?.rating ?? null
+  const rated = movies.filter((t) => rating(t.titleId) != null).sort((a, b) => rating(b.titleId)! - rating(a.titleId)! || b.count - a.count)[0]
+  const again = movies.find((t) => t.count >= 2)
+  if (rated) titles.push({ id: 'movie', label: 'Favourite movie', kind: 'title', titleId: rated.titleId, line: `You rated it ${rating(rated.titleId)}/10` })
+  else if (again) titles.push({ id: 'movie', label: 'Favourite movie', kind: 'title', titleId: again.titleId, line: `Watched ${again.count} times` })
+  if (r.furthest && r.furthest.episode >= 50) titles.push({ id: 'deepest', label: 'Deepest dive', kind: 'title', titleId: r.furthest.titleId, line: `All the way to episode ${r.furthest.episode.toLocaleString()}` })
+  const steady = r.watched.slice(1).filter((t) => t.days >= 5 && !titles.some((a) => a.titleId === t.titleId)).sort((a, b) => b.days - a.days)[0]
+  if (steady && steady.days > (r.top[0]?.days ?? 0) / 2) titles.push({ id: 'steady', label: 'Steady companion', kind: 'title', titleId: steady.titleId, line: `Back for more on ${steady.days} different days` })
+  if (!r.inProgress && r.last.titleId !== r.first.titleId) titles.push({ id: 'last', label: 'Closed the year', kind: 'title', titleId: r.last.titleId, line: `Your last watch, ${formatDay(r.last.day)}` })
+  const seen = new Set<string>()
+  const out = titles.filter((a) => a.titleId && byId(a.titleId) && !seen.has(a.titleId) && !!seen.add(a.titleId))
+
+  const b = r.biggestBinge
+  if (b && b.count >= BINGE_EPISODES && byId(b.titleId)) out.push({ id: 'binge', label: 'Biggest binge', kind: 'record', titleId: b.titleId, value: String(b.count), line: `episodes of ${b.title} on ${formatDay(b.day)}` })
+  const day = r.biggestDay
+  if (day && day.count >= 3 && !(b && b.day === day.day && b.count === day.count)) out.push({ id: 'day', label: 'Most prolific day', kind: 'record', titleId: null, value: String(day.count), line: `watched on ${formatDay(day.day)}` })
+  if (r.busiestMonth && r.byMonth.filter((m) => m.watches).length > 1) out.push({ id: 'month', label: 'Most active month', kind: 'record', titleId: null, value: MONTHS[r.busiestMonth.month], line: plural(r.busiestMonth.count, 'watch', 'watches') })
+  const streak = r.stats.longestStreak
+  if (streak && streak.days >= 3) out.push({ id: 'streak', label: 'Longest streak', kind: 'record', titleId: null, value: String(streak.days), line: `days in a row, ${formatDay(streak.from)} – ${formatDay(streak.to)}` })
+  return out
 }

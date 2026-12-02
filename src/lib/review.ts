@@ -612,3 +612,61 @@ export function genreStacks(picks: YearReview['genres'], keep: (id: string) => b
     return ordered
   })
 }
+
+// ---------- The Watching Race ----------
+
+export interface RaceFrame {
+  /** 0–11. */
+  month: number
+  /** Watches logged up to the end of this month, per racer (same order as `racers`). */
+  counts: number[]
+  /** Racer indexes, leader first: most watched, ties broken by the final ranking. */
+  order: number[]
+}
+
+export interface WatchingRace {
+  /** The year's top titles, in final ranking order. */
+  racers: TopTitle[]
+  /** One frame per covered month, from the first tracked month to the last (today's, while the year is going). */
+  frames: RaceFrame[]
+  /** Times the lead passed to a different title (the first title to score doesn't count as a change). */
+  leadChanges: number
+}
+
+/**
+ * How the year's top titles built up their watches, month by month, from the logged watches themselves (the same
+ * de-duplicated ones every other number uses). The last frame always matches the Top Five. null when there's no real
+ * race: under 3 racers, or all of their watching fell in a single month.
+ */
+export function watchingRace(index: ReviewIndex, r: YearReview): WatchingRace | null {
+  const racers = r.top
+  if (racers.length < 3) return null
+  const slot = new Map(racers.map((t, i) => [t.titleId, i]))
+  const perMonth = Array.from({ length: 12 }, () => new Array<number>(racers.length).fill(0))
+  const active = new Set<number>()
+  for (const w of index.byYear.get(r.year) ?? []) {
+    const i = slot.get(w.titleId)
+    if (i === undefined) continue
+    const m = Number(w.day.slice(5, 7)) - 1
+    perMonth[m][i]++
+    active.add(m)
+  }
+  if (active.size < 2) return null
+  const firstMonth = Number(r.coverage.from.slice(5, 7)) - 1
+  const lastMonth = Number(r.coverage.to.slice(5, 7)) - 1
+  const frames: RaceFrame[] = []
+  const running = new Array<number>(racers.length).fill(0)
+  let leadChanges = 0
+  let leader = -1
+  for (let m = firstMonth; m <= lastMonth; m++) {
+    perMonth[m].forEach((c, i) => (running[i] += c))
+    const counts = [...running]
+    // Final rank is the tie-break, so the race always ends on exactly the Top Five's order.
+    const order = counts.map((_, i) => i).sort((a, b) => counts[b] - counts[a] || a - b)
+    const lead = counts[order[0]] > 0 ? order[0] : -1
+    if (lead !== -1 && leader !== -1 && lead !== leader) leadChanges++
+    if (lead !== -1) leader = lead
+    frames.push({ month: m, counts, order })
+  }
+  return { racers, frames, leadChanges }
+}

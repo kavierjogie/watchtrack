@@ -410,6 +410,34 @@ dialog[data-closing]::backdrop {
   }
 }
 
+/* The story: a slow poster ribbon behind the numbers, and the "?" pulsing before the title of the year is revealed. */
+@keyframes story-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.story-marquee {
+  animation: story-marquee 60s linear infinite;
+}
+@keyframes story-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+}
+.story-pulse {
+  animation: story-pulse 1.4s ease-in-out infinite;
+}
+.story-scroll {
+  scrollbar-width: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-marquee,
+  .story-pulse {
+    animation: none;
+  }
+}
+
 /* Page changes from links with viewTransition: a quick cross-fade. The bars are identical in both snapshots, so they stay put. */
 ::view-transition-old(root),
 ::view-transition-new(root) {

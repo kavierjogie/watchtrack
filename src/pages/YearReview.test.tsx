@@ -126,3 +126,104 @@ describe('Year in review page', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+describe('Year in review story', () => {
+  const current = () => document.querySelector('[aria-label="Chapters"] [aria-current=step]')?.getAttribute('aria-label')
+  const chapters = () => [...document.querySelectorAll('[aria-label="Chapters"] button')].map((b) => b.getAttribute('aria-label')!.replace('Go to ', ''))
+  const key = async (k: string) => {
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })))
+    await settle()
+  }
+  const pointer = async (x: number, endX = x, target: Element = document.querySelector('.story .review-stage')!) => {
+    await act(async () => {
+      target.dispatchEvent(new MouseEvent('pointerdown', { clientX: x, clientY: 300, bubbles: true }))
+      target.dispatchEvent(new MouseEvent('pointerup', { clientX: endX, clientY: 300, bubbles: true }))
+    })
+    await settle()
+  }
+
+  async function seedRace() {
+    const [a, b, c] = ['Black Clover', 'One Piece', 'Frieren'].map((title) => createTitle({ title, mediaType: 'anime', status: 'watching' }))
+    for (const t of [a, b, c]) await saveTitle(t)
+    // January: One Piece leads. March: Black Clover binges past it.
+    await saveTitle(b, entry(b, new Date(2026, 0, 3, 20)))
+    await saveTitle(b, entry(b, new Date(2026, 0, 4, 20)))
+    await saveTitle(c, entry(c, new Date(2026, 0, 5, 20)))
+    for (let i = 0; i < 5; i++) await saveTitle(a, entry(a, new Date(2026, 2, 7, 18, i * 30)))
+  }
+
+  it('opens as a story the user moves through, and can always leave for the full report', async () => {
+    await seedRace()
+    await open()
+    expect(document.querySelector('dialog.story')).not.toBeNull()
+    expect(chapters()).toEqual(['Intro', 'The numbers', 'Anime of the year', 'Top Five', 'The Watching Race', 'Biggest binge', 'Timeline', 'Awards', 'Your year'])
+    expect(current()).toBe('Go to Intro')
+    // Keyboard: right and left arrows, End and Home.
+    await key('ArrowRight')
+    expect(current()).toBe('Go to The numbers')
+    expect(text()).toContain('8')
+    await key('ArrowLeft')
+    expect(current()).toBe('Go to Intro')
+    await key('End')
+    expect(current()).toBe('Go to Your year')
+    expect(text()).toContain('Your 2026 in one card.')
+    await key('Home')
+    // Taps: the right side goes forward, the left back; a swipe left goes forward too.
+    await pointer(900)
+    expect(current()).toBe('Go to The numbers')
+    await pointer(100)
+    expect(current()).toBe('Go to Intro')
+    await pointer(600, 400)
+    expect(current()).toBe('Go to The numbers')
+    // A tap on a control does its own job, never also turning the page.
+    await pointer(900, 900, document.querySelector('[aria-label="Previous chapter"]')!)
+    expect(current()).toBe('Go to The numbers')
+    // Any chapter is one tap away.
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Go to Timeline"]')!.click())
+    await settle()
+    expect(text()).toContain('was your busiest month')
+    // Months before logging began are "not tracked", never zero; months after today are "to come".
+    expect(text()).toContain(new Date().getMonth() < 11 ? 'To come' : 'Quiet')
+    // Closing leaves the full report.
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Close story and see the full report"]')!.click())
+    await settle()
+    expect(document.querySelector('dialog.story')).toBeNull()
+    expect(document.querySelector('#yr-award-h')?.textContent).toBe('Black Clover')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('builds up to the title of the year, and a tap reveals it instead of skipping it', async () => {
+    await seedRace()
+    await open()
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Go to Anime of the year"]')!.click())
+    await settle()
+    expect(text()).toContain('Your anime of the year is…')
+    expect(document.querySelector('.story h2[aria-label="Black Clover"]')).toBeNull()
+    await key('ArrowRight')
+    expect(current()).toBe('Go to Anime of the year')
+    expect(document.querySelector('.story h2[aria-label="Black Clover"]')).not.toBeNull()
+    expect(text()).toContain('All of it in a single day')
+    await key('ArrowRight')
+    expect(current()).toBe('Go to Top Five')
+  })
+
+  it('races the real monthly standings', async () => {
+    await seedRace()
+    await open()
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Go to The Watching Race"]')!.click())
+    await settle()
+    const range = document.querySelector<HTMLInputElement>('.story input[type=range]')!
+    // January to December (the year is over by the time the test's clock says so, or up to today if not).
+    expect(Number(range.max)).toBeGreaterThanOrEqual(2)
+    expect(text()).toContain('How your top 3 got there')
+  })
+
+  it('goes straight to the full report with ?view=report', async () => {
+    await seed()
+    await open('/review?view=report')
+    expect(document.querySelector('dialog.story')).toBeNull()
+    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Play your year'))!.click())
+    await settle()
+    expect(document.querySelector('dialog.story')).not.toBeNull()
+  })
+})

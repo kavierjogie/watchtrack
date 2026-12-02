@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildYearReview, indexHistory, type YearReview } from './review'
-import { PERSONALITY_MIN_WATCHES, reviewHeadline, reviewInsights, watchingPersonality, type Personality } from './reviewStory'
+import { PERSONALITY_MIN_WATCHES, reviewAwards, reviewHeadline, reviewInsights, watchingPersonality, whyItWon, type Personality } from './reviewStory'
 import { createTitle } from './titles'
 import type { HistoryEntry, MediaType, Title } from './types'
 
@@ -144,5 +144,45 @@ describe('headline', () => {
     expect(reviewHeadline(base({ inProgress: true }), null)).toBe('Your 2026, one episode at a time.')
     expect(reviewHeadline(base({ stats: { episodes: 0, movies: 8 } }), null)).toBe('Your 2026, one movie at a time.')
     expect(reviewHeadline(base({ stats: { episodes: 400 } }), { id: 'easygoing' } as Personality)).toBe('Your year, measured in episodes.')
+  })
+})
+
+describe('completed series in the personality', () => {
+  it('only counts series watched and finished this year, never past 100%', () => {
+    const watched = ['A', 'B', 'C', 'D'].map((x) => make(x, 'tv', { status: 'completed', completedAt: at(2026, 6, 1) }))
+    // Finished this year, but nothing of them logged this year: not part of "the series you watched".
+    const idle = ['E', 'F', 'G', 'H'].map((x) => make(x, 'tv', { status: 'completed', completedAt: at(2026, 6, 2) }))
+    const r = build([...watched, ...idle], spread(watched, Array.from({ length: 12 }, (_, i) => i * 11 + 1)))
+    expect(r.stats.completedSeries).toBe(8)
+    const p = watchingPersonality(r)!
+    const c = [p.main, ...p.also].find((x) => x.id === 'completionist')!
+    expect(c.reason).toBe('You completed 4 series: 100% of the 4 series you watched this year.')
+  })
+})
+
+describe('awards and the title of the year', () => {
+  it('explains a single-day title of the year', () => {
+    const t = make('Demon Slayer', 'anime')
+    const r = build([t], Array.from({ length: 6 }, (_, i) => ep(t, at(2026, 3, 4, 10 + i), i + 1)))
+    expect(whyItWon(r, r.top[0])).toMatch(/^All of it in a single day, on /)
+  })
+
+  it('gives title awards once per title and records only when they mean something', () => {
+    const a = make('A', 'anime', { status: 'completed', completedAt: at(2026, 2, 1) })
+    const b = make('B', 'tv')
+    const h = [ep(b, at(2026, 1, 1), 1), ...Array.from({ length: 5 }, (_, i) => ep(a, at(2026, 1, 20, 10 + i), i + 1)), ep(b, at(2026, 3, 1), 2), ep(b, at(2026, 3, 2), 3)]
+    const awards = reviewAwards(build([a, b], h), () => ({ rating: null }))
+    const ids = awards.map((x) => x.id)
+    // A started from episode 1 before it was finished: one award per title. B opened and closed the year: told once.
+    expect(ids).toEqual(['first', 'started', 'binge', 'month'])
+    expect(awards.find((x) => x.id === 'first')!.titleId).toBe(b.id)
+    expect(awards.find((x) => x.id === 'binge')).toMatchObject({ kind: 'record', value: '5' })
+    expect(awards.find((x) => x.id === 'month')!.value).toBe('January')
+  })
+
+  it('leaves deleted titles out', () => {
+    const a = make('A', 'anime')
+    const awards = reviewAwards(build([a], [ep(a, at(2026, 1, 1), 1)]), () => undefined)
+    expect(awards.filter((x) => x.kind === 'title')).toEqual([])
   })
 })

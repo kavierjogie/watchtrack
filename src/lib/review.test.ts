@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildYearReview, compareWithPreviousYear, formatDay, indexHistory, percentChange, reviewYears, RUNTIME_MINUTES, toHours } from './review'
+import { buildYearReview, compareWithPreviousYear, formatDay, indexHistory, percentChange, reviewYears, RUNTIME_MINUTES, toHours, watchingRace } from './review'
 import { createTitle } from './titles'
 import type { HistoryEntry, MediaType, Title } from './types'
 
@@ -258,5 +258,62 @@ describe('years and edge cases', () => {
 
   it('shows a stored day as that same calendar day', () => {
     expect(formatDay('2026-03-01')).toBe(new Date(2026, 2, 1).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))
+  })
+})
+
+describe('the watching race', () => {
+  const a = make('Alpha', 'anime')
+  const b = make('Bravo', 'anime')
+  const c = make('Charlie', 'tv')
+  const d = make('Delta', 'movie')
+  const race = (history: HistoryEntry[], now = AFTER) => {
+    const index = indexHistory([a, b, c, d], history)
+    return watchingRace(index, buildYearReview(index, 2026, now)!)
+  }
+
+  it('rebuilds the real month-by-month standings and ends on the Top Five', () => {
+    const h = [
+      // January: Bravo leads 2–1.
+      ep(b, at(2026, 1, 2), 1),
+      ep(b, at(2026, 1, 3), 2),
+      ep(a, at(2026, 1, 4), 1),
+      // March: Alpha overtakes with 3 more (4–2); Charlie starts.
+      ep(a, at(2026, 3, 1), 2),
+      ep(a, at(2026, 3, 2), 3),
+      ep(a, at(2026, 3, 3), 4),
+      ep(c, at(2026, 3, 9), 1),
+      // A double log two minutes apart counts once, as everywhere else.
+      ep(c, at(2026, 3, 9, 20, 1), 1),
+      movie(d, at(2026, 4, 1)),
+    ]
+    const r = race(h)!
+    expect(r.racers.map((t) => t.title)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta'])
+    expect(r.frames).toHaveLength(12)
+    expect(r.frames[0]).toEqual({ month: 0, counts: [1, 2, 0, 0], order: [1, 0, 2, 3] })
+    // February had nothing: the standings carry over unchanged.
+    expect(r.frames[1].counts).toEqual([1, 2, 0, 0])
+    expect(r.frames[2]).toMatchObject({ counts: [4, 2, 1, 0], order: [0, 1, 2, 3] })
+    // The last frame is exactly the Top Five's counts and order.
+    const last = r.frames.at(-1)!
+    expect(last.counts).toEqual(r.racers.map((t) => t.count))
+    expect(last.order).toEqual([0, 1, 2, 3])
+    expect(r.leadChanges).toBe(1)
+  })
+
+  it('breaks ties by the final ranking, so the order never flickers', () => {
+    const r = race([ep(a, at(2026, 1, 1), 1), ep(b, at(2026, 1, 1), 1), ep(c, at(2026, 2, 1), 1), ep(a, at(2026, 2, 2), 2)])!
+    // January: Alpha and Bravo level on 1; Alpha finishes higher, so it leads the tie.
+    expect(r.frames[0].order.slice(0, 2)).toEqual([0, 1])
+  })
+
+  it('only covers months that were tracked and have happened', () => {
+    // Logging starts in March, and "now" is mid-November.
+    const r = race([ep(a, at(2026, 3, 5), 1), ep(b, at(2026, 4, 5), 1), ep(c, at(2026, 5, 5), 1)], MID_2026)!
+    expect(r.frames.map((f) => f.month)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10])
+  })
+
+  it('has no race with under three titles, or when it all happened in one month', () => {
+    expect(race([ep(a, at(2026, 1, 1), 1), ep(b, at(2026, 2, 1), 1)])).toBeNull()
+    expect(race([ep(a, at(2026, 1, 1), 1), ep(b, at(2026, 1, 2), 1), ep(c, at(2026, 1, 3), 1)])).toBeNull()
   })
 })

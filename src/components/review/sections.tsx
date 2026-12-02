@@ -1,8 +1,8 @@
-import { ArrowDown, CalendarRange, Check, CircleCheckBig, Coffee, Compass, Film, Flame, Info, Repeat, Share2, Sparkles, Timer, Trophy, type LucideIcon } from 'lucide-react'
+import { CalendarRange, Check, CircleCheckBig, Coffee, Compass, Film, Flame, Info, Play, Repeat, Share2, Sparkles, Timer, Trophy, type LucideIcon } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { BINGE_EPISODES, formatDay, genreStacks, topGenres, monthState, MONTHS, type TopTitle, type YearReview } from '../../lib/review'
-import { PERSONALITY_RULES, type Personality, type PersonalityId } from '../../lib/reviewStory'
+import { PERSONALITY_RULES, bingeLine, reviewAwards, whyItWon, type Personality, type PersonalityId } from '../../lib/reviewStory'
 import type { MediaType, Title } from '../../lib/types'
 import { Logo } from '../Logo'
 import { Poster } from '../Poster'
@@ -17,7 +17,6 @@ type ById = (id: string) => Title | undefined
 type Persona = { main: Personality; also: Personality[] } | null
 
 const plural = (n: number, word: string, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`
-const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 const MEDIA: Record<MediaType, string> = { anime: 'Anime', tv: 'Series', movie: 'Movie' }
 const delay = (ms: number) => ({ '--rise-delay': `${ms}ms` }) as CSSProperties
 /** How much of a title: episodes for series, times for movies. */
@@ -28,7 +27,7 @@ const longDay = (day: string) => {
 }
 
 /** A title's poster by id; a deleted title keeps its name on the placeholder. */
-function Art({ id, byId, name = 'A deleted title', mediaType = 'tv', className = '' }: { id: string; byId: ById; name?: string; mediaType?: MediaType; className?: string }) {
+export function Art({ id, byId, name = 'A deleted title', mediaType = 'tv', className = '' }: { id: string; byId: ById; name?: string; mediaType?: MediaType; className?: string }) {
   const t = byId(id)
   return <Poster poster={t?.poster ?? null} source={t?.source ?? null} title={t?.title ?? name} mediaType={t?.mediaType ?? mediaType} className={className} />
 }
@@ -69,8 +68,7 @@ const COLLAGE = [
   { l: 61, t: 56, w: 26, r: 11, z: 2 },
 ]
 
-export function Cover({ review: r, headline, byId, years, year, onYear }: { review: YearReview; headline: string; byId: ById; years: number[]; year: number; onYear: (y: number) => void }) {
-  const begin = () => document.getElementById('yr-award')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
+export function Cover({ review: r, headline, byId, years, year, onYear, onPlay }: { review: YearReview; headline: string; byId: ById; years: number[]; year: number; onYear: (y: number) => void; onPlay: () => void }) {
   const posters = r.top.slice(0, COLLAGE.length)
   return (
     <header className="relative isolate px-5 pb-12 pt-6 sm:px-10 sm:pt-8">
@@ -121,8 +119,8 @@ export function Cover({ review: r, headline, byId, years, year, onYear }: { revi
           <p className="mt-4 max-w-md text-fg-2">
             {plural(r.titles, 'title')}, one story. Here’s how {r.inProgress ? 'it’s going' : 'it went'}.
           </p>
-          <button type="button" className="btn-primary mt-8 min-h-12 rounded-full px-6 text-base" onClick={begin}>
-            Play your year <ArrowDown className="size-4" aria-hidden />
+          <button type="button" className="btn-primary mt-8 min-h-12 rounded-full px-6 text-base" onClick={onPlay}>
+            <Play className="size-4" aria-hidden /> Play your year
           </button>
           {r.coverage.startedThisYear && (
             <p className="mt-5 flex max-w-md items-start gap-2 text-xs text-muted">
@@ -138,19 +136,6 @@ export function Cover({ review: r, headline, byId, years, year, onYear }: { revi
 // ---------- Title of the year ----------
 
 const STATUS: Partial<Record<Title['status'], string>> = { watching: 'Still watching', on_hold: 'On hold', dropped: 'Dropped', completed: 'Completed' }
-
-/** Why it won, from its own numbers: how often you came back, and how far ahead of the rest it was. */
-function whyItWon(r: YearReview, t: TopTitle): string {
-  const out: string[] = []
-  if (t.days > 1) out.push(`You came back to it on ${t.days} different days, from ${formatDay(t.first)} to ${formatDay(t.last)}.`)
-  else if (t.count > 1) out.push(`All of it in a single day, on ${formatDay(t.first)}.`)
-  else out.push(`Watched on ${formatDay(t.first)}.`)
-  const total = t.mediaType === 'movie' ? r.stats.movies : r.stats.episodes
-  const second = r.top[1]
-  if (second && t.count >= second.count * 2) out.push('Nothing else came close.')
-  else if (r.titles > 1 && total && t.count / total >= 0.25) out.push(`That’s ${Math.round((t.count / total) * 100)}% of every ${t.mediaType === 'movie' ? 'movie' : 'episode'} you watched.`)
-  return out.join(' ')
-}
 
 export function TitleOfYear({ review: r, byId, onShare }: { review: YearReview; byId: ById; onShare: () => void }) {
   const t = r.top[0]
@@ -264,7 +249,8 @@ export function Timeline({ review: r, byId }: { review: YearReview; byId: ById }
           const state = monthState(r, i)
           const ids = m.titles.map((t) => t.titleId).filter((id) => byId(id))
           const tags = [i === busiest && 'Busiest month', i === binge && 'Biggest binge', streak && Number(streak.from.slice(5, 7)) - 1 === i && `${streak.days}-day streak`].filter(Boolean) as string[]
-          const empty = state === 'untracked' ? 'Not tracked yet' : state === 'future' ? 'Still to come' : !ids.length ? 'A quiet month' : null
+          const now = r.inProgress && Number(r.coverage.to.slice(5, 7)) - 1 === i
+          const empty = state === 'untracked' ? 'Not tracked yet' : state === 'future' ? 'Still to come' : !ids.length ? (now ? 'Nothing yet this month' : 'A quiet month') : null
           return (
             <li key={i} className="review-rise w-36 shrink-0 snap-start sm:w-40 lg:w-auto" style={delay(i * 40)}>
               <p className={`flex items-baseline justify-between text-sm font-bold tracking-wide uppercase ${tags.length ? 'text-highlight' : 'text-fg-2'}`}>
@@ -295,12 +281,6 @@ export function Timeline({ review: r, byId }: { review: YearReview; byId: ById }
 }
 
 // ---------- Biggest binge ----------
-
-function bingeLine(n: number) {
-  if (n >= 12) return 'That’s not a binge, that’s a season.'
-  if (n >= 8) return 'Snacks were had. Sleep was not.'
-  return 'Just one more, right?'
-}
 
 export function Binge({ review: r, byId }: { review: YearReview; byId: ById }) {
   const b = r.biggestBinge
@@ -373,33 +353,8 @@ export function Genres({ review: r, byId, onShare }: { review: YearReview; byId:
 
 // ---------- Awards and the finish line ----------
 
-interface Award {
-  label: string
-  titleId: string
-  line: string
-}
-
-/** Small, true awards: each one only when the data backs it, and at most one per title. */
-function awardsFor(r: YearReview, byId: ById): Award[] {
-  const out: Award[] = [{ label: 'Opened the year', titleId: r.first.titleId, line: `Your first watch, ${formatDay(r.first.day)}` }]
-  const fresh = r.started.find((s) => s.titleId !== r.first.titleId)
-  if (fresh) out.push({ label: 'First new series', titleId: fresh.titleId, line: `Started from episode 1 on ${formatDay(fresh.day)}` })
-  const movies = r.watched.filter((t) => t.mediaType === 'movie')
-  const rated = movies.filter((t) => byId(t.titleId)?.rating != null).sort((a, b) => byId(b.titleId)!.rating! - byId(a.titleId)!.rating! || b.count - a.count)[0]
-  const again = movies.find((t) => t.count >= 2)
-  if (rated) out.push({ label: 'Favourite movie', titleId: rated.titleId, line: `You rated it ${byId(rated.titleId)!.rating}/10` })
-  else if (again) out.push({ label: 'Favourite movie', titleId: again.titleId, line: `Watched ${again.count} times` })
-  if (r.furthest && r.furthest.episode >= 50) out.push({ label: 'Deepest dive', titleId: r.furthest.titleId, line: `All the way to episode ${r.furthest.episode.toLocaleString()}` })
-  const steady = r.watched.slice(1).filter((t) => t.days >= 5 && !out.some((a) => a.titleId === t.titleId)).sort((a, b) => b.days - a.days)[0]
-  if (steady && steady.days > (r.top[0]?.days ?? 0) / 2) out.push({ label: 'Steady companion', titleId: steady.titleId, line: `Back for more on ${steady.days} different days` })
-  if (!r.inProgress && r.last.titleId !== r.first.titleId) out.push({ label: 'Closed the year', titleId: r.last.titleId, line: `Your last watch, ${formatDay(r.last.day)}` })
-  // One award per title: the first one it earned.
-  const seen = new Set<string>()
-  return out.filter((a) => byId(a.titleId) && !seen.has(a.titleId) && !!seen.add(a.titleId))
-}
-
 export function Awards({ review: r, byId }: { review: YearReview; byId: ById }) {
-  const awards = awardsFor(r, byId)
+  const awards = reviewAwards(r, byId).filter((a) => a.kind === 'title')
   const finished = r.completedTitles.filter((id) => byId(id))
   if (!awards.length && !finished.length) return null
   return (
@@ -411,8 +366,8 @@ export function Awards({ review: r, byId }: { review: YearReview; byId: ById }) 
               <p className="mb-3 flex items-center gap-1.5 text-[11px] font-bold tracking-[0.12em] text-highlight uppercase">
                 <Trophy className="size-3.5 shrink-0" aria-hidden /> {a.label}
               </p>
-              <Art id={a.titleId} byId={byId} className="w-full rounded-xl transition-transform duration-500 group-hover:-translate-y-1" />
-              <p className="mt-3 line-clamp-2 font-semibold wrap-anywhere">{byId(a.titleId)?.title}</p>
+              <Art id={a.titleId!} byId={byId} className="w-full rounded-xl transition-transform duration-500 group-hover:-translate-y-1" />
+              <p className="mt-3 line-clamp-2 font-semibold wrap-anywhere">{byId(a.titleId!)?.title}</p>
               <p className="text-sm text-muted">{a.line}</p>
             </Link>
           </li>
@@ -446,7 +401,7 @@ export function Awards({ review: r, byId }: { review: YearReview; byId: ById }) 
 
 // ---------- Personality ----------
 
-const PERSONALITY_ICON: Record<PersonalityId, LucideIcon> = { marathon: Timer, binge: Flame, completionist: CircleCheckBig, weekend: CalendarRange, consistent: Repeat, anime: Sparkles, movies: Film, explorer: Compass, easygoing: Coffee }
+export const PERSONALITY_ICON: Record<PersonalityId, LucideIcon> = { marathon: Timer, binge: Flame, completionist: CircleCheckBig, weekend: CalendarRange, consistent: Repeat, anime: Sparkles, movies: Film, explorer: Compass, easygoing: Coffee }
 
 export function PersonalityBadge({ personality, onShare }: { personality: Persona; onShare: () => void }) {
   if (!personality) return null

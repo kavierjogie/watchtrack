@@ -1,6 +1,6 @@
 import { getImage } from './db'
 import { publicPosterUrl } from './posters'
-import { genreStacks, topGenres, type TopTitle, type YearReview } from './review'
+import { genreStacks, MONTHS, topGenres, type TopTitle, type WatchingRace, type YearReview } from './review'
 import type { Personality, PersonalityId } from './reviewStory'
 import { SITE_URL } from './share'
 import type { MediaType, Title } from './types'
@@ -13,12 +13,14 @@ import type { MediaType, Title } from './types'
  * lettered tile instead. Nothing about you is sent anywhere.
  */
 
-export type ShareVariant = 'title' | 'top' | 'stats' | 'genres' | 'personality'
+export type ShareVariant = 'title' | 'top' | 'race' | 'binge' | 'stats' | 'genres' | 'personality' | 'summary'
 export type ShareTheme = 'midnight' | 'daylight'
 
 export interface ShareData {
   review: YearReview
   personality: { main: Personality; also: Personality[] } | null
+  /** The Watching Race, when the year has one (see watchingRace). */
+  race?: WatchingRace | null
 }
 
 type Art = ImageBitmap | HTMLImageElement
@@ -760,14 +762,239 @@ function drawGenres(ctx: Ctx, d: ShareData, art?: Artwork) {
   })
 }
 
-const DRAW: Record<ShareVariant, (ctx: Ctx, d: ShareData, art?: Artwork) => void> = { title: drawTitle, top: drawTop, stats: drawStats, genres: drawGenres, personality: drawPersonality }
+
+// ---------- 6. Biggest binge ----------
+
+function drawBinge(ctx: Ctx, d: ShareData, art?: Artwork) {
+  const r = d.review
+  const b = r.biggestBinge
+  kicker(ctx, 'My biggest binge', 226)
+  if (!b) return
+  const pw = 420
+  const ph = 630
+  const py = 300
+  glow(ctx, PAD + pw / 2, py + ph / 2, 520, C.glow[0])
+  // The day's episodes stacked up behind the poster.
+  ctx.save()
+  ctx.translate(PAD + pw / 2 + 26, py + ph / 2 + 12)
+  ctx.rotate((5 * Math.PI) / 180)
+  rect(ctx, -pw / 2, -ph / 2, pw, ph, 28, 'rgba(124,196,164,0.22)', 'rgba(124,196,164,0.4)')
+  ctx.restore()
+  featured(ctx, b, art, PAD, py, pw, ph, 28)
+
+  const x = PAD + pw + 80
+  const cw = W - PAD - x
+  const value = String(b.count)
+  const vs = fitDisplay(ctx, value, 260, 120, cw)
+  ctx.letterSpacing = '-8px'
+  const vw = ctx.measureText(value).width
+  text(ctx, value, x - 6, py + vs * 0.78, ink(ctx, x, x + vw))
+  ctx.letterSpacing = '0px'
+  let y = py + vs * 0.78 + 76
+  display(ctx, 56)
+  text(ctx, 'episodes.', x, y, C.fg)
+  y += 68
+  text(ctx, 'One day.', x, y, C.fg)
+  y += 76
+  font(ctx, 34, 800)
+  for (const l of wrap(ctx, b.title, cw, 3)) {
+    text(ctx, l, x, y, C.fg)
+    y += 42
+  }
+  const [yy, mo, dd] = b.day.split('-').map(Number)
+  font(ctx, 26, 600)
+  text(ctx, fit(ctx, new Date(yy, mo - 1, dd).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }), cw), x, y + 4, C.muted)
+
+  // That day against an average watching day, both from the log.
+  const typical = Math.round(r.perActiveDay * 10) / 10
+  const rows: [string, number][] = [
+    ['That day', b.count],
+    ['My average watching day', typical],
+  ]
+  const by = 1000
+  rows.forEach(([label, n], i) => {
+    const ry = by + i * 64
+    font(ctx, 24, 650)
+    text(ctx, label, PAD, ry, C.fg2)
+    text(ctx, n.toLocaleString(), W - PAD, ry, C.fg2, 'right')
+    rect(ctx, PAD, ry + 14, INNER, 16, 8, C.track)
+    const w = Math.max(16, (INNER * n) / Math.max(b.count, typical))
+    rect(ctx, PAD, ry + 14, w, 16, 8, i === 0 ? ink(ctx, PAD, PAD + w) : C.line)
+  })
+}
+
+// ---------- 7. The Watching Race ----------
+
+// Number one draws in the signature gradient; the rest get hues that can't be mistaken for it.
+const RACE_COLOURS = ['#7cc4a4', '#86a9e6', '#e38ca0', '#c9a7f0', '#8fd0dc']
+
+function drawRace(ctx: Ctx, d: ShareData, art?: Artwork) {
+  const r = d.review
+  const race = d.race
+  heading(ctx, 'The Watching Race', `How my top ${race?.racers.length ?? 5} got there${soFar(r)}.`)
+  if (!race) return
+  const n = race.racers.length
+  const frames = race.frames
+  // A bump chart: one line per title, its rank at the end of each month.
+  const top = 410
+  const bottom = 970
+  const x0 = PAD + 44
+  const x1 = W - PAD - 300
+  const rowH = (bottom - top) / (n - 1)
+  const xs = (f: number) => (frames.length === 1 ? x0 : x0 + (f * (x1 - x0)) / (frames.length - 1))
+  const ys = (pos: number) => top + pos * rowH
+
+  font(ctx, 26, 800)
+  for (let k = 0; k < n; k++) text(ctx, String(k + 1), PAD, ys(k) + 9, C.muted)
+  ctx.fillStyle = C.track
+  for (let k = 0; k < n; k++) ctx.fillRect(x0, ys(k) - 1, x1 - x0, 2)
+
+  font(ctx, 20, 650)
+  const every = frames.length > 8 ? 2 : 1
+  frames.forEach((f, j) => {
+    if (j % every && j !== frames.length - 1) return
+    text(ctx, MONTHS[f.month].slice(0, 3), xs(j), bottom + 56, C.muted, 'center')
+  })
+
+  // Back to front, so number one's line is drawn last, on top.
+  for (let i = n - 1; i >= 0; i--) {
+    const pts = frames.map((f, j) => (f.counts[i] > 0 ? [xs(j), ys(f.order.indexOf(i))] : null))
+    ctx.strokeStyle = i === 0 ? ink(ctx, x0, x1) : RACE_COLOURS[i % RACE_COLOURS.length]
+    ctx.globalAlpha = i === 0 ? 1 : 0.85
+    ctx.lineWidth = i === 0 ? 12 : 7
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.beginPath()
+    let pen = false
+    for (const p of pts) {
+      if (!p) {
+        pen = false
+        continue
+      }
+      if (pen) ctx.lineTo(p[0], p[1])
+      else ctx.moveTo(p[0], p[1])
+      pen = true
+    }
+    ctx.stroke()
+    ctx.globalAlpha = 1
+    for (const p of pts) {
+      if (!p) continue
+      ctx.beginPath()
+      ctx.arc(p[0], p[1], i === 0 ? 9 : 6, 0, Math.PI * 2)
+      ctx.fillStyle = i === 0 ? C.ink[2] : RACE_COLOURS[i % RACE_COLOURS.length]
+      ctx.fill()
+    }
+  }
+
+  // The finishing order, with faces.
+  const fx = x1 + 40
+  const tw = W - PAD - fx - 76
+  race.racers.forEach((t, k) => {
+    const cy = ys(k)
+    featured(ctx, t, art, fx, cy - 48, 64, 96, 10)
+    font(ctx, 22, 800)
+    const lines = wrap(ctx, t.title, tw, 2)
+    const ty = cy - (lines.length - 1) * 13 - 4
+    lines.forEach((l, li) => text(ctx, l, fx + 80, ty + li * 26, k === 0 ? C.fg : C.fg2))
+    font(ctx, 18, 600)
+    text(ctx, fit(ctx, countLabel(t), tw), fx + 80, ty + lines.length * 26, k === 0 ? C.accent : C.muted)
+  })
+
+  const leader = race.racers[0]
+  const caption = race.leadChanges ? `The lead changed hands ${race.leadChanges === 1 ? 'once' : `${race.leadChanges} times`} before ${leader.title} took it.` : `${leader.title} led from the moment it started.`
+  font(ctx, 26, 600)
+  text(ctx, fit(ctx, caption, INNER), PAD, 1098, C.fg2)
+}
+
+// ---------- 8. My year in one card ----------
+
+function drawSummary(ctx: Ctx, d: ShareData, art?: Artwork) {
+  const r = d.review
+  const s = r.stats
+  const t = r.top[0]
+  eyebrow(ctx, r.inProgress ? 'My year so far, in one card' : 'My year in one card', PAD, 232, C.accent)
+  display(ctx, 190)
+  ctx.letterSpacing = '-8px'
+  const yw = ctx.measureText(String(r.year)).width
+  text(ctx, String(r.year), PAD - 8, 400, ink(ctx, PAD, PAD + yw))
+  ctx.letterSpacing = '0px'
+
+  const py = 450
+  const pw = 330
+  const ph = 495
+  if (t) featured(ctx, t, art, PAD, py, pw, ph, 24)
+  const x = t ? PAD + pw + 44 : PAD
+  const cw = W - PAD - x
+  let y = py + 30
+  if (t) {
+    eyebrow(ctx, `My ${MEDIA[t.mediaType].toLowerCase()} of the year`, x, y, C.cyan, cw, 22)
+    const ts = fitLines(ctx, t.title, 56, 34, cw, 3)
+    const lines = wrap(ctx, t.title, cw, 3)
+    y += 22 + ts
+    for (const l of lines) {
+      text(ctx, l, x, y, C.fg)
+      y += Math.round(ts * 1.08)
+    }
+    font(ctx, 26, 600)
+    text(ctx, fit(ctx, countLabel(t), cw), x, y + 4, C.muted)
+    y += 80
+  }
+  if (d.personality) {
+    eyebrow(ctx, 'Watching personality', x, y, C.cyan, cw, 22)
+    const ns = fitLines(ctx, d.personality.main.name, 48, 30, cw, 2)
+    let ny = y + 18 + ns
+    for (const l of wrap(ctx, d.personality.main.name, cw, 2)) {
+      const lw = ctx.measureText(l).width
+      text(ctx, l, x, ny, ink(ctx, x, x + lw))
+      ny += Math.round(ns * 1.06)
+    }
+  }
+
+  const facts: [number, string][] = (
+    [
+      [s.episodes, s.episodes === 1 ? 'episode' : 'episodes'],
+      [s.movies, s.movies === 1 ? 'movie' : 'movies'],
+      [r.titles, r.titles === 1 ? 'title' : 'titles'],
+      [s.completedSeries, 'completed'],
+    ] as [number, string][]
+  ).filter(([v]) => v > 0)
+  const ty = 985
+  ctx.fillStyle = C.line
+  ctx.fillRect(PAD, ty, INNER, 2)
+  const colW = INNER / Math.max(1, facts.length)
+  facts.forEach(([v, label], i) => {
+    const fx = PAD + i * colW + (i ? 28 : 0)
+    if (i) {
+      ctx.fillStyle = C.line
+      ctx.fillRect(PAD + i * colW, ty + 24, 2, 90)
+    }
+    fitDisplay(ctx, v.toLocaleString(), 64, 36, colW - 40)
+    text(ctx, v.toLocaleString(), fx, ty + 82, C.fg)
+    font(ctx, 22, 600)
+    text(ctx, fit(ctx, label, colW - 40), fx, ty + 116, C.muted)
+  })
+}
+
+const DRAW: Record<ShareVariant, (ctx: Ctx, d: ShareData, art?: Artwork) => void> = {
+  title: drawTitle,
+  top: drawTop,
+  race: drawRace,
+  binge: drawBinge,
+  stats: drawStats,
+  genres: drawGenres,
+  personality: drawPersonality,
+  summary: drawSummary,
+}
 /** Whose poster washes the background, for the cards that are about one title. */
 const BACKDROP: Record<ShareVariant, (d: ShareData) => string | undefined> = {
   title: (d) => d.review.top[0]?.titleId,
   top: (d) => d.review.top[0]?.titleId,
   genres: (d) => genreStacks(topGenres(d.review))[0]?.[0],
+  race: () => undefined,
+  binge: (d) => d.review.biggestBinge?.titleId,
   stats: () => undefined,
   personality: () => undefined,
+  summary: (d) => d.review.top[0]?.titleId,
 }
 
 export function drawReview(d: ShareData, variant: ShareVariant, art?: Artwork, theme: ShareTheme = 'midnight'): HTMLCanvasElement {
@@ -783,7 +1010,7 @@ export function drawReview(d: ShareData, variant: ShareVariant, art?: Artwork, t
   return canvas
 }
 
-const SLUG: Record<ShareVariant, string> = { title: 'title-of-the-year', top: 'top-five', stats: 'numbers', personality: 'personality', genres: 'genres' }
+const SLUG: Record<ShareVariant, string> = { title: 'title-of-the-year', top: 'top-five', race: 'watching-race', binge: 'biggest-binge', stats: 'numbers', personality: 'personality', genres: 'genres', summary: 'year-summary' }
 export const fileName = (r: YearReview, variant: ShareVariant, theme: ShareTheme = 'midnight') => `watchtrack-${r.year}-${SLUG[variant]}${theme === 'daylight' ? '-light' : ''}.png`
 
 const toBlob = (canvas: HTMLCanvasElement) =>

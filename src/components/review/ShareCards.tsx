@@ -2,7 +2,7 @@ import { Copy, Download, Lock, Moon, RefreshCw, Share2, ShieldCheck, Sun } from 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import { errMsg } from '../../lib/format'
-import { topGenres } from '../../lib/review'
+import { BINGE_EPISODES, topGenres } from '../../lib/review'
 import type { Artwork, ShareData, ShareTheme, ShareVariant } from '../../lib/reviewImage'
 import type { Title } from '../../lib/types'
 import { Modal } from '../Modal'
@@ -38,6 +38,20 @@ const CARDS: CardInfo[] = [
     locked: (d) => (d.review.top.length >= 3 ? null : 'Watch 3+ titles to unlock'),
   },
   {
+    id: 'race',
+    label: () => 'The Watching Race',
+    peek: (d) => (d.race ? `${d.race.racers[0].title} wins` : ''),
+    blurb: 'How your top titles climbed, month by month, from your real watch dates.',
+    locked: (d) => (d.race ? null : 'Needs 3+ titles watched across 2+ months'),
+  },
+  {
+    id: 'binge',
+    label: () => 'Biggest Binge',
+    peek: (d) => (d.review.biggestBinge ? `${d.review.biggestBinge.count} episodes in a day` : ''),
+    blurb: 'Your biggest day with one show, set against an average watching day.',
+    locked: (d) => (d.review.biggestBinge && d.review.biggestBinge.count >= BINGE_EPISODES ? null : `Watch ${BINGE_EPISODES}+ episodes of a show in a day`),
+  },
+  {
     id: 'stats',
     label: () => 'The Numbers',
     peek: (d) => {
@@ -60,6 +74,13 @@ const CARDS: CardInfo[] = [
     peek: (d) => d.personality?.main.name ?? '',
     blurb: 'Your viewing identity and the one number that earned it.',
     locked: (d) => (d.personality ? null : 'Log 10+ watches on 3+ days'),
+  },
+  {
+    id: 'summary',
+    label: () => 'My Year in One Card',
+    peek: (d) => `${d.review.year} · ${d.review.titles.toLocaleString()} titles`,
+    blurb: 'The whole year on one card: your number one, your personality and the totals.',
+    locked: () => null,
   },
 ]
 
