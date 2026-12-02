@@ -314,8 +314,6 @@ export interface YearReview {
   genres: { name: string; titles: number; titleIds: string[] }[]
   /** Titles watched this year that have any genre listed: what `genres` shares are out of. */
   genreTitles: number
-  /** Series (not movies) marked completed in each month of the year. */
-  completedByMonth: number[]
   /** The furthest episode reached in an overall-numbered series (One Piece E1100). */
   furthest: { titleId: string; title: string; episode: number } | null
   moments: Moment[]
@@ -465,14 +463,12 @@ export function buildYearReview(index: ReviewIndex, year: number, now = Date.now
   }
   const genres = [...genreIds].map(([name, titleIds]) => ({ name, titles: titleIds.length, titleIds })).sort((a, b) => b.titles - a.titles || a.name.localeCompare(b.name))
 
-  // Same rule as periodStats' completedSeries, split by month.
-  const completedByMonth = new Array<number>(12).fill(0)
+  // Same rule as periodStats' completedSeries.
   const finished: { id: string; at: number }[] = []
   for (const t of index.titles.values()) {
     if (t.mediaType === 'movie' || t.status !== 'completed' || !t.completedAt || Number.isNaN(Date.parse(t.completedAt))) continue
     const d = dayKey(new Date(t.completedAt))
     if (!d.startsWith(`${year}-`)) continue
-    completedByMonth[Number(d.slice(5, 7)) - 1]++
     finished.push({ id: t.id, at: Date.parse(t.completedAt) })
   }
   finished.sort((a, b) => a.at - b.at)
@@ -536,7 +532,6 @@ export function buildYearReview(index: ReviewIndex, year: number, now = Date.now
     completedTitles: finished.map((f) => f.id),
     genres,
     genreTitles,
-    completedByMonth,
     furthest,
     moments,
     comparison: compareWithPreviousYear(index, year, inProgress ? today : null),
