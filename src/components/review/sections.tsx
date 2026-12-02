@@ -1,110 +1,76 @@
-import { ArrowDown, CalendarHeart, CalendarRange, CircleCheckBig, Clapperboard, Coffee, Compass, Film, Flag, Flame, Info, Medal, Milestone, Minus, Repeat, Share2, Sparkles, Timer, TrendingDown, TrendingUp, Trophy, type LucideIcon } from 'lucide-react'
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { ArrowDown, CalendarRange, Check, CircleCheckBig, Coffee, Compass, Film, Flame, Info, Repeat, Share2, Sparkles, Timer, Trophy, type LucideIcon } from 'lucide-react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BINGE_EPISODES, formatDay, monthState, MONTHS, percentChange, RUNTIME_MINUTES, toHours, WEEKDAYS, type Comparison, type Moment, type PeriodStats, type YearReview } from '../../lib/review'
-import { PERSONALITY_RULES, type Insight, type Personality, type PersonalityId, type Standout } from '../../lib/reviewStory'
-import type { Title } from '../../lib/types'
+import { BINGE_EPISODES, formatDay, monthState, MONTHS, type TopTitle, type YearReview } from '../../lib/review'
+import { PERSONALITY_RULES, type Personality, type PersonalityId } from '../../lib/reviewStory'
+import type { MediaType, Title } from '../../lib/types'
 import { Logo } from '../Logo'
 import { Poster } from '../Poster'
-import { MonthChart, WeekdayChart } from './charts'
-
-const plural = (n: number, word: string, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`
-const hoursOf = (minutes: number) => Math.round(toHours(minutes))
-const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-
-/** The headline number is episodes, unless movies outnumber them (same rule as the share cards). */
-function lead(r: YearReview) {
-  const s = r.stats
-  const ep = { n: s.episodes, unit: s.episodes === 1 ? 'episode' : 'episodes' }
-  const mv = { n: s.movies, unit: s.movies === 1 ? 'movie' : 'movies' }
-  return s.episodes >= s.movies ? { main: ep, other: mv } : { main: mv, other: ep }
-}
 
 /**
- * A number that counts up the first time it scrolls into view. Screen readers (and browsers without
- * IntersectionObserver, or with Reduce Motion) get the final value straight away.
+ * Year in review, told in posters. Each section is its own spread, and a number only appears where it says something
+ * (how much of a title, how many in a binge). Everything shown comes from the YearReview; a section with nothing true
+ * to say isn't rendered.
  */
-export function CountUp({ value, prefix = '' }: { value: number; prefix?: string }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  const [shown, setShown] = useState(value)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el || typeof IntersectionObserver === 'undefined' || reducedMotion() || value < 10) {
-      setShown(value)
-      return
-    }
-    setShown(0)
-    let frame = 0
-    let done = 0
-    const io = new IntersectionObserver(([e]) => {
-      if (!e?.isIntersecting) return
-      io.disconnect()
-      // Frames can stall in a background tab: the true value always lands, whatever happens to the animation.
-      done = window.setTimeout(() => setShown(value), 1200)
-      const start = performance.now()
-      const tick = (now: number) => {
-        const t = Math.min(1, (now - start) / 1000)
-        setShown(Math.round(value * (1 - (1 - t) ** 3)))
-        if (t < 1) frame = requestAnimationFrame(tick)
-      }
-      frame = requestAnimationFrame(tick)
-    })
-    io.observe(el)
-    return () => {
-      io.disconnect()
-      cancelAnimationFrame(frame)
-      clearTimeout(done)
-    }
-  }, [value])
-  return (
-    <>
-      <span ref={ref} aria-hidden className="tabular-nums">
-        {prefix}
-        {shown.toLocaleString()}
-      </span>
-      <span className="sr-only">
-        {prefix}
-        {value.toLocaleString()}
-      </span>
-    </>
-  )
+
+type ById = (id: string) => Title | undefined
+type Persona = { main: Personality; also: Personality[] } | null
+
+const plural = (n: number, word: string, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+const MEDIA: Record<MediaType, string> = { anime: 'Anime', tv: 'Series', movie: 'Movie' }
+const delay = (ms: number) => ({ '--rise-delay': `${ms}ms` }) as CSSProperties
+/** How much of a title: episodes for series, times for movies. */
+const amount = (t: Pick<TopTitle, 'count' | 'mediaType'>) => (t.mediaType === 'movie' ? (t.count === 1 ? 'Watched once' : `Watched ${t.count} times`) : plural(t.count, 'episode'))
+const longDay = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
-/** One chapter: a numbered eyebrow, a big heading, and its own composition. Rises in as it scrolls into view. */
-export function Chapter({ n, eyebrow, title, intro, children, className = '' }: { n: number; eyebrow: string; title: string; intro?: ReactNode; children: ReactNode; className?: string }) {
+/** A title's poster by id; a deleted title keeps its name on the placeholder. */
+function Art({ id, byId, name = 'A deleted title', mediaType = 'tv', className = '' }: { id: string; byId: ById; name?: string; mediaType?: MediaType; className?: string }) {
+  const t = byId(id)
+  return <Poster poster={t?.poster ?? null} source={t?.source ?? null} title={t?.title ?? name} mediaType={t?.mediaType ?? mediaType} className={className} />
+}
+
+/** One spread: an eyebrow, a big editorial heading, and its own composition. Rises in as it scrolls into view. */
+function Spread({ id, eyebrow, title, intro, children, className = '' }: { id: string; eyebrow: string; title: ReactNode; intro?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section id={`review-${n}`} aria-labelledby={`chapter-${n}`} className={`review-rise min-w-0 scroll-mt-20 space-y-8 lg:scroll-mt-8 lg:space-y-5 ${className}`}>
-      <header className="max-w-3xl space-y-3 lg:space-y-2">
-        <p className="eyebrow flex items-center gap-3 text-accent-text">
-          <span className="tabular-nums">{String(n).padStart(2, '0')}</span>
-          <span aria-hidden className="h-px w-8 bg-accent-line" />
-          {eyebrow}
-        </p>
-        <h2 id={`chapter-${n}`} className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl xl:text-[2.5rem] xl:leading-tight">
+    <section id={id} aria-labelledby={`${id}-h`} className={`review-rise min-w-0 scroll-mt-20 lg:scroll-mt-8 ${className}`}>
+      <header className="max-w-3xl">
+        <p className="eyebrow text-highlight">{eyebrow}</p>
+        <h2 id={`${id}-h`} className="font-display mt-3 text-4xl leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">
           {title}
         </h2>
-        {intro && <p className="text-base text-fg-2 sm:text-lg lg:text-base">{intro}</p>}
+        {intro && <p className="mt-3 text-base text-fg-2 sm:text-lg">{intro}</p>}
       </header>
-      {children}
+      <div className="mt-8 sm:mt-10">{children}</div>
     </section>
   )
 }
 
-// ---------- Opening ----------
+// ---------- Cover ----------
 
-export function Intro({ review: r, headline, years, year, onYear }: { review: YearReview; headline: string; years: number[]; year: number; onYear: (y: number) => void }) {
-  const { main, other } = lead(r)
-  const begin = () => document.getElementById('review-1')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
+/** Where each poster sits in the cover collage: left/top/width as % of a square, and a tilt. Number one in front. */
+const COLLAGE = [
+  { l: 30, t: 6, w: 40, r: -2, z: 5 },
+  { l: 1, t: 18, w: 32, r: -9, z: 4 },
+  { l: 67, t: 16, w: 32, r: 8, z: 4 },
+  { l: 13, t: 54, w: 26, r: -13, z: 2 },
+  { l: 61, t: 56, w: 26, r: 11, z: 2 },
+]
+
+export function Cover({ review: r, headline, byId, years, year, onYear }: { review: YearReview; headline: string; byId: ById; years: number[]; year: number; onYear: (y: number) => void }) {
+  const begin = () => document.getElementById('yr-award')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
+  const posters = r.top.slice(0, COLLAGE.length)
   return (
-    <header className="relative isolate flex min-h-[min(calc(100svh-7rem),52rem)] flex-col overflow-hidden px-5 pb-10 pt-6 sm:px-10 sm:pt-8 lg:min-h-0 lg:px-10 lg:pb-8">
+    <header className="relative isolate px-5 pb-12 pt-6 sm:px-10 sm:pt-8">
       <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
-        <span className="review-orb absolute -right-24 -top-32 size-[34rem] rounded-full bg-[radial-gradient(circle,rgb(124_196_164/0.45),transparent_65%)] blur-2xl" />
-        <span className="review-orb absolute -bottom-40 -left-32 size-[30rem] rounded-full bg-[radial-gradient(circle,rgb(233_184_114/0.14),transparent_65%)] blur-2xl [animation-delay:-8s]" />
+        <span className="review-orb absolute -right-24 -top-32 size-[34rem] rounded-full bg-[radial-gradient(circle,rgb(124_196_164/0.4),transparent_65%)] blur-2xl" />
+        <span className="review-orb absolute -bottom-40 -left-32 size-[30rem] rounded-full bg-[radial-gradient(circle,rgb(233_184_114/0.16),transparent_65%)] blur-2xl [animation-delay:-8s]" />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="flex items-center gap-2">
-          <Logo className="size-7" />
-        </span>
+        <Logo className="size-7" />
         {years.length > 1 && (
           <div role="group" aria-label="Choose a year" className="flex flex-wrap gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1">
             {years.map((y) => (
@@ -122,525 +88,451 @@ export function Intro({ review: r, headline, years, year, onYear }: { review: Ye
         )}
       </div>
 
-      <div className="my-auto py-12 sm:py-16 lg:py-10">
-        <p className="eyebrow text-accent-text">{r.inProgress ? 'Year in review · so far' : 'Year in review'}</p>
-        <h1 className="mt-4">
-          <span className="review-ink block text-[clamp(6rem,30vw,15rem)] font-extrabold leading-[0.82] lg:text-[clamp(6.5rem,9vw,9rem)] tracking-[-0.06em]">{r.year}</span>
-          <span className="mt-6 block max-w-3xl text-3xl font-semibold tracking-tight text-balance sm:text-5xl lg:mt-4 lg:text-4xl">{headline}</span>
-        </h1>
-        <p className="mt-8 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-fg-2 lg:mt-6">
-          <span className="text-5xl font-bold tracking-tight text-fg sm:text-6xl lg:text-5xl">
-            <CountUp value={main.n} />
-          </span>
-          <span className="text-xl font-medium text-fg sm:text-2xl lg:text-xl">{main.unit}</span>
-          <span className="text-base text-muted sm:text-lg">
-            {other.n ? `and ${plural(other.n, other.unit.replace(/s$/, ''))}, ` : ''}across {plural(r.titles, 'title')}
-          </span>
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <button type="button" className="btn-primary min-h-12 rounded-full px-6 text-base lg:min-h-11 lg:text-sm" onClick={begin}>
-          Start exploring <ArrowDown className="size-4" aria-hidden />
-        </button>
-        {r.coverage.startedThisYear && (
-          <p className="flex max-w-md items-start gap-2 text-xs text-muted">
-            <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden /> You started logging on {formatDay(r.coverage.from, true)}, so this covers the year from then.
-          </p>
+      <div className="mt-6 grid items-center gap-6 lg:mt-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-6">
+        {posters.length > 0 && (
+          <div aria-hidden className="relative mx-auto aspect-square w-full max-w-[15rem] sm:max-w-sm lg:order-2 lg:max-w-lg">
+            {posters.map((t, i) => {
+              const s = COLLAGE[i]
+              return (
+                <div key={t.titleId} className="absolute" style={{ left: `${s.l}%`, top: `${s.t}%`, width: `${s.w}%`, zIndex: s.z }}>
+                  <div className="review-float" style={{ '--tilt': `${s.r}deg`, animationDelay: `${i * -1.3}s` } as CSSProperties}>
+                    <Art id={t.titleId} byId={byId} name={t.title} mediaType={t.mediaType} className="w-full rounded-xl shadow-pop" />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         )}
+        <div className="min-w-0">
+          <p className="eyebrow text-accent-text">{r.inProgress ? 'Year in review · so far' : 'Year in review'}</p>
+          <h1 className="mt-3">
+            <span className="review-ink block text-[clamp(6rem,30vw,13rem)] font-extrabold leading-[0.82] tracking-[-0.06em] lg:text-[clamp(7rem,11vw,11rem)]">{r.year}</span>
+            <span className="font-display mt-5 block max-w-xl text-3xl tracking-tight text-balance sm:text-4xl">{headline}</span>
+          </h1>
+          <p className="mt-4 max-w-md text-fg-2">
+            {plural(r.titles, 'title')}, one story. Here’s how {r.inProgress ? 'it’s going' : 'it went'}.
+          </p>
+          <button type="button" className="btn-primary mt-8 min-h-12 rounded-full px-6 text-base" onClick={begin}>
+            Play your year <ArrowDown className="size-4" aria-hidden />
+          </button>
+          {r.coverage.startedThisYear && (
+            <p className="mt-5 flex max-w-md items-start gap-2 text-xs text-muted">
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden /> You started logging on {formatDay(r.coverage.from, true)}, so this is your year from then.
+            </p>
+          )}
+        </div>
       </div>
     </header>
   )
 }
 
-// ---------- 1. The numbers ----------
+// ---------- Title of the year ----------
 
-export function Journey({ review: r }: { review: YearReview }) {
-  const s = r.stats
-  const { main, other } = lead(r)
-  const mix = [r.animeEpisodes && `${r.animeEpisodes.toLocaleString()} anime`, r.tvEpisodes && `${r.tvEpisodes.toLocaleString()} TV`, r.specials && plural(r.specials, 'special')].filter(Boolean).join(' · ')
-  const h = toHours(s.minutes)
-  const rows: { label: string; value: number; prefix?: string; hint?: string }[] = [
-    ...(other.n ? [{ label: other.unit[0].toUpperCase() + other.unit.slice(1), value: other.n, hint: other.unit.startsWith('movie') && r.movieRewatches ? plural(r.distinctMovies, 'different movie') : undefined }] : []),
-    { label: 'Hours, estimated', value: Math.round(h), prefix: '≈', hint: h >= 24 ? `${(h / 24).toFixed(1)} days of watching` : undefined },
-    { label: 'Titles', value: r.titles, hint: r.seriesWatched && r.distinctMovies ? `${plural(r.seriesWatched, 'series', 'series')} · ${plural(r.distinctMovies, 'movie')}` : undefined },
-    { label: 'Series completed', value: s.completedSeries },
-    { label: 'Days you watched', value: s.activeDays },
-  ]
+const STATUS: Partial<Record<Title['status'], string>> = { watching: 'Still watching', on_hold: 'On hold', dropped: 'Dropped', completed: 'Completed' }
+
+/** Why it won, from its own numbers: how often you came back, and how far ahead of the rest it was. */
+function whyItWon(r: YearReview, t: TopTitle): string {
+  const out: string[] = []
+  if (t.days > 1) out.push(`You came back to it on ${t.days} different days, from ${formatDay(t.first)} to ${formatDay(t.last)}.`)
+  else if (t.count > 1) out.push(`All of it in a single day, on ${formatDay(t.first)}.`)
+  else out.push(`Watched on ${formatDay(t.first)}.`)
+  const total = t.mediaType === 'movie' ? r.stats.movies : r.stats.episodes
+  const second = r.top[1]
+  if (second && t.count >= second.count * 2) out.push('Nothing else came close.')
+  else if (r.titles > 1 && total && t.count / total >= 0.25) out.push(`That’s ${Math.round((t.count / total) * 100)}% of every ${t.mediaType === 'movie' ? 'movie' : 'episode'} you watched.`)
+  return out.join(' ')
+}
+
+export function TitleOfYear({ review: r, byId }: { review: YearReview; byId: ById }) {
+  const t = r.top[0]
+  if (!t) return null
+  const status = t.completed ? `Completed in ${r.year}` : STATUS[byId(t.titleId)?.status ?? 'plan']
   return (
-    <Chapter n={1} eyebrow="The numbers" title="Everything you watched">
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] lg:items-end lg:gap-12">
-        <div className="min-w-0">
-          <p className="text-lg text-fg-2 lg:text-base">You watched</p>
-          <p className="review-ink -ml-1 text-[clamp(5rem,26vw,11rem)] font-extrabold leading-none tracking-[-0.05em] lg:text-[clamp(5rem,7vw,7rem)]">
-            <CountUp value={main.n} />
-          </p>
-          <p className="mt-1 text-2xl font-semibold sm:text-3xl lg:text-2xl">{main.unit}</p>
-          {main.unit.startsWith('ep') && mix && <p className="mt-2 text-sm text-muted">{mix}</p>}
+    <section id="yr-award" aria-labelledby="yr-award-h" className="review-rise relative isolate scroll-mt-20 overflow-hidden rounded-[2rem] border border-highlight/25 px-5 py-10 sm:px-10 sm:py-14 lg:scroll-mt-8">
+      <div aria-hidden className="absolute inset-0 -z-10 overflow-hidden">
+        <div className="absolute left-1/2 top-1/2 w-[130%] -translate-x-1/2 -translate-y-1/2 opacity-60 blur-3xl saturate-150">
+          <Art id={t.titleId} byId={byId} name={t.title} mediaType={t.mediaType} className="w-full" />
         </div>
-        <dl className="divide-y divide-white/8 border-y border-white/8 lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0 lg:border-b-0">
-          {rows.map((row) => (
-            <div key={row.label} className="flex items-baseline justify-between gap-4 py-4 lg:border-b lg:border-white/8 lg:py-3">
-              <div className="min-w-0">
-                <dt className="text-fg-2">{row.label}</dt>
-                {row.hint && <p className="truncate text-xs text-muted">{row.hint}</p>}
-              </div>
-              <dd className="text-4xl font-bold tracking-tight sm:text-5xl lg:text-3xl">
-                <CountUp value={row.value} prefix={row.prefix} />
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgb(17_14_11/0.35),rgb(17_14_11/0.8))]" />
       </div>
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/8 bg-white/8 sm:grid-cols-4">
-        <Fact label="Per watching day" value={r.perActiveDay.toFixed(1)} />
-        <Fact label="Per month" value={r.perMonth === null ? '—' : r.perMonth.toFixed(r.perMonth < 10 ? 1 : 0)} />
-        <Fact label="Weeks with a watch" value={`${r.activeWeeks} / ${r.coveredWeeks}`} />
-        <Fact label="New series started" value={r.seriesStarted.toLocaleString()} />
-      </dl>
-    </Chapter>
+      <div className="grid items-center gap-8 md:grid-cols-[auto_minmax(0,1fr)] md:gap-12">
+        <Link to={`/title/${t.titleId}`} className="group relative mx-auto block w-56 sm:w-64 md:w-60 lg:w-72 xl:w-80">
+          <span aria-hidden className="absolute -inset-3 rounded-3xl bg-[radial-gradient(circle,rgb(233_184_114/0.35),transparent_70%)] blur-xl" />
+          <Art id={t.titleId} byId={byId} name={t.title} mediaType={t.mediaType} className="relative w-full rounded-2xl shadow-pop ring-1 ring-highlight/40 transition-transform duration-500 group-hover:-translate-y-1" />
+          <span className="absolute -right-3 -top-3 flex size-12 items-center justify-center rounded-full bg-highlight text-on-accent shadow-pop">
+            <Trophy className="size-6" aria-hidden />
+          </span>
+        </Link>
+        <div className="min-w-0 text-center md:text-left">
+          <p className="eyebrow text-highlight">Your {MEDIA[t.mediaType].toLowerCase()} of the year</p>
+          <h2 id="yr-award-h" className="font-display mt-3 text-5xl leading-[1.02] tracking-tight text-balance break-words sm:text-6xl md:text-5xl lg:text-6xl xl:text-7xl">
+            {t.title}
+          </h2>
+          <p className="mt-5 max-w-xl text-lg text-fg-2 max-md:mx-auto">{whyItWon(r, t)}</p>
+          <div className="mt-6 flex flex-wrap gap-2 max-md:justify-center">
+            <span className="rounded-full bg-white/10 px-4 py-1.5 text-sm font-semibold">{amount(t)}</span>
+            {status && <span className={`rounded-full px-4 py-1.5 text-sm font-semibold ${t.completed ? 'bg-highlight text-on-accent' : 'border border-white/15 text-fg-2'}`}>{status}</span>}
+          </div>
+        </div>
+      </div>
+    </section>
   )
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+// ---------- The Top Five (mirrors the share card) ----------
+
+function Ranked({ t, rank, byId, big = false }: { t: TopTitle; rank: number; byId: ById; big?: boolean }) {
   return (
-    <div className="bg-[#1a1511] px-4 py-3 sm:px-5">
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+    <Link to={`/title/${t.titleId}`} className="group relative block overflow-hidden rounded-2xl">
+      <Art id={t.titleId} byId={byId} name={t.title} mediaType={t.mediaType} className="w-full rounded-2xl transition-transform duration-500 group-hover:scale-[1.03]" />
+      <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-3/4 bg-linear-to-t from-black/95 via-black/45 to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4">
+        <p className={`font-extrabold leading-none tracking-tight ${big ? 'review-ink text-8xl sm:text-9xl' : 'text-5xl text-white drop-shadow sm:text-6xl'}`}>{rank}</p>
+        <p className="mt-2 text-[11px] font-bold tracking-[0.14em] text-white/70 uppercase">{MEDIA[t.mediaType]}</p>
+        <p className={`line-clamp-2 font-semibold text-white wrap-anywhere ${big ? 'text-2xl sm:text-3xl' : 'text-sm sm:text-base'}`}>{t.title}</p>
+        <p className="text-xs text-white/75 sm:text-sm">{amount(t)}</p>
+      </div>
+    </Link>
+  )
+}
+
+export function TopFive({ review: r, byId, onShare }: { review: YearReview; byId: ById; onShare: () => void }) {
+  if (r.top.length < 2) return null
+  const [first, ...rest] = r.top
+  const word = ['', 'One', 'Two', 'Three', 'Four', 'Five'][r.top.length]
+  return (
+    <Spread id="yr-top" eyebrow="The titles that defined your year" title={`The Top ${word}`}>
+      <ol className="grid gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+        <li className="review-rise mx-auto w-full max-w-sm lg:max-w-none">
+          <Ranked t={first} rank={1} byId={byId} big />
+        </li>
+        <li>
+          <ol className="grid grid-cols-2 gap-4 sm:gap-5">
+            {rest.map((t, i) => (
+              <li key={t.titleId} className="review-rise" style={delay(80 + i * 70)}>
+                <Ranked t={t} rank={i + 2} byId={byId} />
+              </li>
+            ))}
+          </ol>
+        </li>
+      </ol>
+      {r.top.length >= 3 && (
+        <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="button" className="btn-primary min-h-12 rounded-full px-6 text-base" onClick={onShare}>
+            <Share2 className="size-4" aria-hidden /> Share your Top {r.top.length >= 5 ? 'Five' : 'Three'}
+          </button>
+          <span className="text-sm text-muted">A 1080 × 1350 card, made on this device.</span>
+        </div>
+      )}
+    </Spread>
+  )
+}
+
+// ---------- Timeline ----------
+
+/** Up to three posters, fanned: the month's most-watched in front. */
+function Stack({ ids, byId }: { ids: string[]; byId: ById }) {
+  const fan = ['z-10', 'z-0 translate-x-[14%] rotate-6 scale-90 opacity-70', 'z-0 -translate-x-[14%] -rotate-6 scale-90 opacity-70']
+  return (
+    <div className="relative mx-auto aspect-[2/3] w-[76%]">
+      {ids.slice(0, 3).map((id, i) => (
+        <div key={id} className={`absolute inset-0 transition-transform duration-500 ${fan[i]}`}>
+          <Art id={id} byId={byId} className="w-full rounded-lg shadow-pop" />
+        </div>
+      ))}
     </div>
   )
 }
 
-// ---------- 2. Month by month ----------
-
-export function Calendar({ review: r }: { review: YearReview }) {
-  const tracked = r.byMonth.filter((_, i) => monthState(r, i) === 'tracked').length
-  const active = r.byMonth.filter((m) => m.watches > 0).length
-  const peak = r.busiestMonth
+export function Timeline({ review: r, byId }: { review: YearReview; byId: ById }) {
+  const binge = r.biggestBinge && r.biggestBinge.count >= BINGE_EPISODES ? Number(r.biggestBinge.day.slice(5, 7)) - 1 : -1
+  const streak = r.stats.longestStreak && r.stats.longestStreak.days >= 5 ? r.stats.longestStreak : null
+  const busiest = r.busiestMonth && r.byMonth.filter((m) => m.watches).length > 1 ? r.busiestMonth.month : -1
   return (
-    <Chapter
-      n={2}
-      eyebrow="Your watching calendar"
-      title="Month by month"
-      intro={
-        <>
-          Active in {active} of {plural(tracked, 'month')}
-          {r.inProgress ? ' so far' : ''}
-          {peak && active > 1 ? `, peaking in ${MONTHS[peak.month]}` : ''}. Hover or tap a month to see what you were watching.
-        </>
-      }
-    >
-      <div className="rounded-3xl border border-white/8 bg-white/[0.025] p-4 sm:p-8 lg:rounded-2xl lg:p-6">
-        <MonthChart review={r} />
-      </div>
-    </Chapter>
+    <Spread id="yr-timeline" eyebrow="Your watching timeline" title="A year in posters" intro="The titles that ran each month, as they happened.">
+      <ol className="-mx-5 flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 pb-3 [scrollbar-width:none] sm:-mx-10 sm:scroll-px-10 sm:px-10 lg:mx-0 lg:grid lg:grid-cols-6 lg:gap-x-4 lg:gap-y-8 lg:overflow-visible lg:px-0">
+        {r.byMonth.map((m, i) => {
+          const state = monthState(r, i)
+          const ids = m.titles.map((t) => t.titleId).filter((id) => byId(id))
+          const tags = [i === busiest && 'Busiest month', i === binge && 'Biggest binge', streak && Number(streak.from.slice(5, 7)) - 1 === i && `${streak.days}-day streak`].filter(Boolean) as string[]
+          const empty = state === 'untracked' ? 'Not tracked yet' : state === 'future' ? 'Still to come' : !ids.length ? 'A quiet month' : null
+          return (
+            <li key={i} className="review-rise w-36 shrink-0 snap-start sm:w-40 lg:w-auto" style={delay(i * 40)}>
+              <p className={`flex items-baseline justify-between text-sm font-bold tracking-wide uppercase ${tags.length ? 'text-highlight' : 'text-fg-2'}`}>
+                {MONTHS[i].slice(0, 3)}
+              </p>
+              <div className={`mt-2 rounded-2xl p-3 ${tags.length ? 'bg-highlight/10 ring-1 ring-highlight/40' : 'bg-white/[0.03]'}`}>
+                {empty ? (
+                  <div className="mx-auto flex aspect-[2/3] w-[76%] items-center justify-center rounded-lg border border-dashed border-white/12 p-2 text-center text-xs text-muted">{empty}</div>
+                ) : (
+                  <Stack ids={ids} byId={byId} />
+                )}
+                <div className="mt-3 min-h-10 text-xs">
+                  {!empty && <p className="line-clamp-1 font-semibold text-fg">{byId(ids[0])?.title}</p>}
+                  {ids.length > 1 && <p className="text-muted">+{ids.length - 1} more</p>}
+                  {tags.map((t) => (
+                    <p key={t} className="mt-1 font-semibold text-highlight">
+                      {t}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+    </Spread>
   )
 }
 
-// ---------- 3. Personality ----------
+// ---------- Biggest binge ----------
+
+function bingeLine(n: number) {
+  if (n >= 12) return 'That’s not a binge, that’s a season.'
+  if (n >= 8) return 'Snacks were had. Sleep was not.'
+  return 'Just one more, right?'
+}
+
+export function Binge({ review: r, byId }: { review: YearReview; byId: ById }) {
+  const b = r.biggestBinge
+  if (!b || b.count < BINGE_EPISODES || !byId(b.titleId)) return null
+  return (
+    <section id="yr-binge" aria-labelledby="yr-binge-h" className="review-rise grid items-center gap-10 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] sm:gap-14">
+      <div className="relative mx-auto w-48 sm:w-60 lg:w-72">
+        {/* The episodes, stacked up behind the poster. */}
+        <span aria-hidden className="absolute inset-0 translate-x-6 translate-y-3 rotate-6 rounded-2xl bg-accent/25 ring-1 ring-accent/30" />
+        <span aria-hidden className="absolute inset-0 translate-x-3 translate-y-1.5 rotate-3 rounded-2xl bg-highlight/25 ring-1 ring-highlight/30" />
+        <Link to={`/title/${b.titleId}`} className="relative block">
+          <Art id={b.titleId} byId={byId} name={b.title} className="w-full rounded-2xl shadow-pop" />
+        </Link>
+      </div>
+      <div className="min-w-0 max-sm:text-center">
+        <p className="eyebrow text-highlight">Your biggest binge</p>
+        <h2 id="yr-binge-h" className="font-display mt-3 text-4xl leading-[1.05] tracking-tight text-balance sm:text-5xl lg:text-6xl">
+          <span className="review-ink">{b.count} episodes.</span> One day.
+        </h2>
+        <p className="mt-4 text-lg text-fg-2">
+          {b.title}, on {longDay(b.day)}. {bingeLine(b.count)}
+        </p>
+        <div aria-hidden className="mt-6 flex h-12 flex-wrap items-end gap-1.5 max-sm:justify-center">
+          {Array.from({ length: Math.min(b.count, 30) }, (_, i) => (
+            <span key={i} className="review-bar h-full w-2.5 rounded-full bg-linear-to-t from-accent to-highlight" style={delay(i * 35)} />
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ---------- Genres ----------
+
+export function Genres({ review: r, byId }: { review: YearReview; byId: ById }) {
+  const picks = r.genres.filter((g) => g.titles >= 2).slice(0, 3)
+  if (r.genreTitles < 3 || picks.length < 2) return null
+  const fan = ['z-0 -rotate-8 -translate-x-[22%]', 'z-0 rotate-8 translate-x-[22%]', 'z-10']
+  // Each genre leads with a title no earlier genre led with, so the stacks don't all share a front poster.
+  const led = new Set<string>()
+  const fronts = picks.map((g) => {
+    const ids = g.titleIds.filter((id) => byId(id))
+    const ordered = [...ids.filter((id) => !led.has(id)), ...ids.filter((id) => led.has(id))].slice(0, 3)
+    if (ordered[0]) led.add(ordered[0])
+    return ordered
+  })
+  return (
+    <Spread id="yr-genres" eyebrow="Your top genres" title="What you were into">
+      <ol className="grid grid-cols-3 gap-3 sm:gap-8">
+        {picks.map((g, i) => {
+          const ids = fronts[i]
+          return (
+            <li key={g.name} className="review-rise group min-w-0 text-center" style={delay(i * 90)}>
+              <div className="relative mx-auto aspect-[2/3] w-[62%]">
+                {/* Back posters first, so the genre's most-watched title lands on top. */}
+                {[ids[1], ids[2], ids[0]].map(
+                  (id, j) =>
+                    id && (
+                      <div key={id} className={`absolute inset-0 transition-transform duration-500 ${fan[j]} ${j < 2 ? 'group-hover:scale-105' : 'group-hover:-translate-y-1'}`}>
+                        <Art id={id} byId={byId} className="w-full rounded-xl shadow-pop" />
+                      </div>
+                    ),
+                )}
+              </div>
+              <p className={`font-display mt-6 text-xl tracking-tight wrap-anywhere sm:text-3xl ${i === 0 ? 'review-ink' : ''}`}>{g.name}</p>
+              <p className="mt-1 text-xs text-muted sm:text-sm">{plural(g.titles, 'title')}</p>
+            </li>
+          )
+        })}
+      </ol>
+    </Spread>
+  )
+}
+
+// ---------- Awards and the finish line ----------
+
+interface Award {
+  label: string
+  titleId: string
+  line: string
+}
+
+/** Small, true awards: each one only when the data backs it, and at most one per title. */
+function awardsFor(r: YearReview, byId: ById): Award[] {
+  const out: Award[] = [{ label: 'Opened the year', titleId: r.first.titleId, line: `Your first watch, ${formatDay(r.first.day)}` }]
+  const fresh = r.started.find((s) => s.titleId !== r.first.titleId)
+  if (fresh) out.push({ label: 'First new series', titleId: fresh.titleId, line: `Started from episode 1 on ${formatDay(fresh.day)}` })
+  const movies = r.watched.filter((t) => t.mediaType === 'movie')
+  const rated = movies.filter((t) => byId(t.titleId)?.rating != null).sort((a, b) => byId(b.titleId)!.rating! - byId(a.titleId)!.rating! || b.count - a.count)[0]
+  const again = movies.find((t) => t.count >= 2)
+  if (rated) out.push({ label: 'Favourite movie', titleId: rated.titleId, line: `You rated it ${byId(rated.titleId)!.rating}/10` })
+  else if (again) out.push({ label: 'Favourite movie', titleId: again.titleId, line: `Watched ${again.count} times` })
+  if (r.furthest && r.furthest.episode >= 50) out.push({ label: 'Deepest dive', titleId: r.furthest.titleId, line: `All the way to episode ${r.furthest.episode.toLocaleString()}` })
+  const steady = r.watched.slice(1).filter((t) => t.days >= 5 && !out.some((a) => a.titleId === t.titleId)).sort((a, b) => b.days - a.days)[0]
+  if (steady && steady.days > (r.top[0]?.days ?? 0) / 2) out.push({ label: 'Steady companion', titleId: steady.titleId, line: `Back for more on ${steady.days} different days` })
+  if (!r.inProgress && r.last.titleId !== r.first.titleId) out.push({ label: 'Closed the year', titleId: r.last.titleId, line: `Your last watch, ${formatDay(r.last.day)}` })
+  // One award per title: the first one it earned.
+  const seen = new Set<string>()
+  return out.filter((a) => byId(a.titleId) && !seen.has(a.titleId) && !!seen.add(a.titleId))
+}
+
+export function Awards({ review: r, byId }: { review: YearReview; byId: ById }) {
+  const awards = awardsFor(r, byId)
+  const finished = r.completedTitles.filter((id) => byId(id))
+  if (!awards.length && !finished.length) return null
+  return (
+    <Spread id="yr-awards" eyebrow="Your watching awards" title="And the awards go to…">
+      <ul className="flex flex-wrap justify-center gap-x-4 gap-y-8 sm:justify-start">
+        {awards.map((a, i) => (
+          <li key={a.label} className="review-rise w-[calc(50%-0.5rem)] sm:w-44 lg:w-48" style={delay(i * 70)}>
+            <Link to={`/title/${a.titleId}`} className="group block">
+              <p className="mb-3 flex items-center gap-1.5 text-[11px] font-bold tracking-[0.12em] text-highlight uppercase">
+                <Trophy className="size-3.5 shrink-0" aria-hidden /> {a.label}
+              </p>
+              <Art id={a.titleId} byId={byId} className="w-full rounded-xl transition-transform duration-500 group-hover:-translate-y-1" />
+              <p className="mt-3 line-clamp-2 font-semibold wrap-anywhere">{byId(a.titleId)?.title}</p>
+              <p className="text-sm text-muted">{a.line}</p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+
+      {finished.length > 0 && (
+        <div className="mt-16">
+          <p className="font-display text-2xl tracking-tight sm:text-3xl">The finish line</p>
+          <p className="mt-1 text-fg-2">
+            {plural(finished.length, 'series', 'series')} completed {r.inProgress ? 'so far' : `in ${r.year}`}.
+          </p>
+          <ul className="mt-5 flex flex-wrap gap-3">
+            {finished.slice(0, 16).map((id, i) => (
+              <li key={id} className="review-rise relative w-20 sm:w-24" style={delay(i * 30)}>
+                <Link to={`/title/${id}`} title={byId(id)?.title}>
+                  <Art id={id} byId={byId} className="w-full rounded-lg" />
+                  <span className="absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full bg-success text-on-accent ring-2 ring-[#17130f]">
+                    <Check className="size-3.5" aria-hidden />
+                  </span>
+                </Link>
+              </li>
+            ))}
+            {finished.length > 16 && <li className="flex w-20 items-center justify-center rounded-lg border border-dashed border-white/15 text-sm text-muted sm:w-24">+{finished.length - 16}</li>}
+          </ul>
+        </div>
+      )}
+    </Spread>
+  )
+}
+
+// ---------- Personality ----------
 
 const PERSONALITY_ICON: Record<PersonalityId, LucideIcon> = { marathon: Timer, binge: Flame, completionist: CircleCheckBig, weekend: CalendarRange, consistent: Repeat, anime: Sparkles, movies: Film, explorer: Compass, easygoing: Coffee }
 
-export function PersonalityCard({ review: r, personality }: { review: YearReview; personality: { main: Personality; also: Personality[] } | null }) {
-  if (!personality)
-    return (
-      <Chapter n={3} eyebrow="Your watching personality" title="Still getting to know you">
-        <p className="rounded-3xl border border-dashed border-white/12 p-6 text-sm text-muted">Log at least 10 watches on 3 different days and your watching personality appears here.</p>
-      </Chapter>
-    )
-  const Icon = PERSONALITY_ICON[personality.main.id]
+export function PersonalityBadge({ personality }: { personality: Persona }) {
+  if (!personality) return null
+  const p = personality.main
+  const Icon = PERSONALITY_ICON[p.id]
   return (
-    <Chapter n={3} eyebrow="Your watching personality" title="This year, you were…">
-      <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr]">
-        <div className="relative overflow-hidden rounded-3xl border border-accent-line/70 bg-[linear-gradient(135deg,rgb(124_196_164/0.22),rgb(233_184_114/0.08)_55%,transparent)] p-6 sm:p-10 lg:rounded-2xl lg:p-7">
-          <span className="flex size-14 items-center justify-center rounded-2xl bg-accent lg:size-12 text-on-accent shadow-[0_12px_40px_-10px_var(--accent-strong)]">
-            <Icon className="size-7 lg:size-6" aria-hidden />
-          </span>
-          <p className="review-ink mt-6 text-4xl font-extrabold tracking-tight text-balance sm:text-6xl lg:mt-5 lg:text-5xl">{personality.main.name}</p>
-          <p className="mt-4 text-xl font-medium text-fg lg:mt-3 lg:text-lg">{personality.main.tagline}</p>
-          <p className="mt-2 max-w-xl text-fg-2">{personality.main.reason}</p>
-          {personality.also.length > 0 && (
-            <div className="mt-6 lg:mt-5">
-              <p className="eyebrow">Also a bit of</p>
-              <ul className="mt-2 flex flex-wrap gap-1.5">
-                {personality.also.map((p) => {
-                  const I = PERSONALITY_ICON[p.id]
-                  return (
-                    <li key={p.id} title={p.reason} className="inline-flex items-center gap-1.5 rounded-full border border-accent-line bg-white/5 px-3 py-1 text-xs font-medium text-fg-2">
-                      <I className="size-3.5 text-accent-text" aria-hidden />
-                      {p.name.replace(/^The /, '')}
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          )}
-        </div>
-        <div className="space-y-5 rounded-3xl border border-white/8 bg-white/[0.025] p-6 lg:rounded-2xl lg:p-5">
-          <div>
-            <p className="font-medium">When you watch</p>
-            <p className="text-sm text-muted">
-              {r.favouriteWeekday ? `${WEEKDAYS[r.favouriteWeekday.weekday]}s lead, with ${Math.round(r.favouriteWeekday.share * 100)}% of your watching.` : 'Spread across the week, with no clear favourite day.'}
-            </p>
-          </div>
-          <WeekdayChart review={r} />
-          <details className="text-xs text-muted">
-            <summary className="cursor-pointer font-medium text-fg-2 hover:text-fg">How this works</summary>
-            <p className="mt-2">Worked out from your own numbers with fixed rules. The highest score wins, measured as how far past its threshold you are:</p>
-            <ul className="mt-2 space-y-1">
-              {PERSONALITY_RULES.map((rule) => (
-                <li key={rule.id}>
-                  <span className="font-medium text-fg-2">{rule.name}</span>: {rule.rule}
-                </li>
-              ))}
-            </ul>
-          </details>
-        </div>
+    <section id="yr-personality" aria-labelledby="yr-personality-h" className="review-rise relative isolate overflow-hidden rounded-[2rem] px-5 py-14 text-center sm:px-10 sm:py-20">
+      <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(60%_70%_at_50%_30%,rgb(124_196_164/0.22),transparent_70%)]" />
+      <p className="eyebrow text-highlight">Your watching personality</p>
+      <div aria-hidden className="relative mx-auto mt-8 size-40 sm:size-48">
+        <span className="review-spin absolute inset-0 rounded-full bg-[conic-gradient(from_0deg,#7cc4a4,#b9d9a0,#e9b872,#7cc4a4)] p-1 [mask:radial-gradient(farthest-side,transparent_calc(100%-6px),#000_calc(100%-5px))]" />
+        <span className="absolute inset-4 flex items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#2e352d,#15120f)] shadow-pop">
+          <Icon className="size-16 text-highlight sm:size-20" strokeWidth={1.5} />
+        </span>
       </div>
-    </Chapter>
-  )
-}
-
-// ---------- 4. Records and moments ----------
-
-const MOMENT_ICON: Record<Moment['kind'], LucideIcon> = { first: Flag, milestone: Milestone, streak: Flame, day: Trophy, week: CalendarHeart, binge: Timer, last: Clapperboard }
-
-function Record({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
-  return (
-    <div className={`review-rise relative min-w-0 overflow-hidden rounded-3xl border border-white/8 bg-white/[0.03] p-6 sm:p-7 lg:rounded-2xl lg:p-5 ${className}`}>
-      <p className="eyebrow">{label}</p>
-      {children}
-    </div>
-  )
-}
-
-export function Moments({ review: r, byId }: { review: YearReview; byId: (id: string) => Title | undefined }) {
-  const streak = r.stats.longestStreak
-  const top = r.top[0]
-  const activeMonths = r.byMonth.filter((m) => m.watches).length
-  const topTitle = top && byId(top.titleId)
-  const binge = r.biggestBinge && r.biggestBinge.count >= BINGE_EPISODES ? r.biggestBinge : null
-  return (
-    <Chapter n={4} eyebrow="Your records" title="The moments that stood out">
-      <div className="grid grid-flow-dense gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {streak && streak.days >= 2 && (
-          <Record label="Longest streak" className="lg:col-span-2">
-            <p className="mt-3 flex items-baseline gap-3">
-              <span className="review-ink text-7xl font-extrabold tracking-tight sm:text-8xl lg:text-6xl">
-                <CountUp value={streak.days} />
-              </span>
-              <span className="text-xl font-medium lg:text-lg">days in a row</span>
-            </p>
-            <p className="mt-1 text-sm text-muted">
-              {formatDay(streak.from)} – {formatDay(streak.to)}
-            </p>
-            <div aria-hidden className="mt-5 flex flex-wrap gap-1 lg:mt-4">
-              {Array.from({ length: Math.min(streak.days, 30) }, (_, i) => (
-                <span key={i} className="review-bar size-3 rounded-[4px] bg-linear-to-br from-accent to-highlight" style={{ '--rise-delay': `${i * 20}ms` } as CSSProperties} />
-              ))}
-              {streak.days > 30 && <span className="ml-1 text-xs leading-3 text-muted">+{streak.days - 30}</span>}
-            </div>
-          </Record>
-        )}
-        {r.biggestDay && r.biggestDay.count >= 2 && (
-          <Record label="Biggest day">
-            <p className="mt-3 text-6xl font-extrabold tracking-tight lg:text-5xl">
-              <CountUp value={r.biggestDay.count} />
-            </p>
-            <p className="mt-1 text-fg-2">watched in one day</p>
-            <p className="text-sm text-muted">{formatDay(r.biggestDay.day, true)}</p>
-          </Record>
-        )}
-        {r.busiestMonth && activeMonths > 1 && (
-          <Record label="Most active month">
-            <p className="review-ink mt-3 text-5xl font-extrabold tracking-tight lg:text-4xl xl:text-5xl">{MONTHS[r.busiestMonth.month]}</p>
-            <p className="mt-2 text-fg-2">{plural(r.busiestMonth.count, 'watch', 'watches')}</p>
-          </Record>
-        )}
-        {top && (
-          <Record label="Most watched" className="sm:col-span-2">
-            <Link to={`/title/${top.titleId}`} className="mt-4 flex items-center gap-4 rounded-2xl hover:opacity-90 lg:mt-3">
-              <Poster poster={topTitle?.poster ?? null} source={topTitle?.source ?? null} title={top.title} mediaType={top.mediaType} className="w-16 shrink-0 rounded-lg lg:w-14" />
-              <span className="min-w-0">
-                <span className="line-clamp-2 text-xl font-semibold lg:text-lg">{top.title}</span>
-                <span className="text-sm text-muted">
-                  {plural(top.count, top.mediaType === 'movie' ? 'watch' : 'episode', top.mediaType === 'movie' ? 'watches' : 'episodes')}
-                  {top.mediaType !== 'movie' && r.stats.episodes ? ` · ${Math.round((top.count / r.stats.episodes) * 100)}% of your episodes` : ''}
-                </span>
-              </span>
-            </Link>
-          </Record>
-        )}
-        {binge && (
-          <Record label="Biggest binge" className="sm:col-span-2">
-            <p className="mt-3 flex flex-wrap items-baseline gap-x-3">
-              <span className="text-6xl font-extrabold tracking-tight lg:text-5xl">{binge.count}</span>
-              <span className="text-lg text-fg-2">episodes of {binge.title}</span>
-            </p>
-            <p className="text-sm text-muted">{formatDay(binge.day, true)}</p>
-          </Record>
-        )}
-      </div>
-
-      <div>
-        <p className="eyebrow mb-4 lg:mb-2">Along the way</p>
-        <ol className="grid gap-x-10 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-8">
-          {r.moments.map((m, i) => {
-            const Icon = MOMENT_ICON[m.kind]
-            const big = m.kind === 'streak' || m.kind === 'binge' || m.kind === 'day'
+      <h2 id="yr-personality-h" className="font-display review-ink mx-auto mt-8 max-w-3xl text-5xl leading-[1.02] tracking-tight text-balance sm:text-7xl">
+        {p.name}
+      </h2>
+      <p className="mt-4 text-xl font-medium sm:text-2xl">{p.tagline}</p>
+      <p className="mx-auto mt-3 max-w-xl text-fg-2">{p.reason}</p>
+      {personality.also.length > 0 && (
+        <ul className="mt-6 flex flex-wrap justify-center gap-1.5">
+          {personality.also.map((a) => {
+            const I = PERSONALITY_ICON[a.id]
             return (
-              <li key={`${m.kind}-${m.day}-${i}`} className="flex gap-4 border-b border-white/6 py-4 lg:gap-3 lg:py-3">
-                <span className={`flex size-9 shrink-0 items-center justify-center rounded-full ${big ? 'bg-accent text-on-accent' : 'bg-white/5 text-accent-text ring-1 ring-white/10'}`}>
-                  <Icon className="size-4" aria-hidden />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs text-muted">
-                    <time dateTime={m.day}>{formatDay(m.day)}</time>
-                  </p>
-                  <p className="font-semibold">{m.title}</p>
-                  <p className="text-sm text-fg-2 wrap-anywhere">{m.detail}</p>
-                </div>
-              </li>
-            )
-          })}
-        </ol>
-      </div>
-    </Chapter>
-  )
-}
-
-// ---------- 5. Top five ----------
-
-const countText = (t: YearReview['top'][number]) => plural(t.count, t.mediaType === 'movie' ? 'watch' : 'episode', t.mediaType === 'movie' ? 'watches' : 'episodes')
-
-export function Top5({ review: r, byId }: { review: YearReview; byId: (id: string) => Title | undefined }) {
-  if (!r.top.length) return null
-  const [first, ...rest] = r.top
-  const t1 = byId(first.titleId)
-  return (
-    <Chapter n={5} eyebrow={`Your top ${r.top.length}`} title="What you couldn't stop watching">
-      <ol className="space-y-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] lg:gap-6 lg:space-y-0">
-        <li>
-          <Link to={`/title/${first.titleId}`} className="group relative flex flex-col gap-6 overflow-hidden rounded-3xl border border-accent-line/60 bg-[linear-gradient(120deg,rgb(124_196_164/0.2),transparent_60%)] p-5 sm:flex-row sm:items-end sm:p-8 lg:h-full lg:gap-5 lg:rounded-2xl lg:p-5">
-            <Poster poster={t1?.poster ?? null} source={t1?.source ?? null} title={first.title} mediaType={first.mediaType} className="review-rise w-40 shrink-0 rounded-2xl shadow-pop sm:w-56 lg:w-32 xl:w-40" />
-            <div className="min-w-0">
-              <p className="review-ink text-7xl font-extrabold leading-none tracking-tight sm:text-9xl lg:text-6xl xl:text-7xl">#1</p>
-              <p className="mt-3 line-clamp-3 text-3xl font-semibold tracking-tight text-balance wrap-anywhere sm:text-4xl lg:mt-2 lg:text-2xl">{first.title}</p>
-              <p className="mt-2 text-fg-2">
-                {countText(first)} · ≈{plural(hoursOf(first.minutes), 'hour')}
-              </p>
-              {first.completed && <p className="mt-3 inline-flex rounded-full border border-highlight/40 bg-highlight/10 px-3 py-1 text-xs font-semibold text-highlight">Completed in {r.year}</p>}
-            </div>
-          </Link>
-        </li>
-        {rest.length > 0 && (
-          <li>
-            <ol className="grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-6 lg:gap-4">
-              {rest.map((t, i) => {
-                const title = byId(t.titleId)
-                return (
-                  <li key={t.titleId} className="review-rise min-w-0" style={{ '--rise-delay': `${i * 70}ms` } as CSSProperties}>
-                    <Link to={`/title/${t.titleId}`} className="group block">
-                      <div className="relative">
-                        <Poster poster={title?.poster ?? null} source={title?.source ?? null} title={t.title} mediaType={t.mediaType} className="w-full rounded-2xl transition-transform duration-300 group-hover:-translate-y-1" />
-                        <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 rounded-b-2xl bg-linear-to-t from-black/80 to-transparent" />
-                        <span className="absolute bottom-2 left-3 text-4xl font-extrabold tracking-tight text-white drop-shadow sm:text-5xl lg:text-3xl">#{i + 2}</span>
-                      </div>
-                      <p className="mt-3 line-clamp-2 font-medium wrap-anywhere lg:mt-2 lg:text-sm">{t.title}</p>
-                      <p className="text-xs text-muted">{countText(t)}</p>
-                    </Link>
-                  </li>
-                )
-              })}
-            </ol>
-          </li>
-        )}
-      </ol>
-    </Chapter>
-  )
-}
-
-// ---------- 6. Year compared ----------
-
-function Delta({ current, previous, fair }: { current: number; previous: number; fair: boolean }) {
-  const change = fair ? percentChange(current, previous) : null
-  if (change === null) {
-    const diff = current - previous
-    return <span className="text-xs font-semibold text-muted tabular-nums">{diff > 0 ? '+' : ''}{diff.toLocaleString()}</span>
-  }
-  const Icon = change > 0 ? TrendingUp : change < 0 ? TrendingDown : Minus
-  // Watching less isn't a failure, so a fall is neutral, not red.
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${change > 0 ? 'bg-success/15 text-success' : 'bg-white/5 text-muted'}`}>
-      <Icon className="size-3.5" aria-hidden />
-      {change > 0 ? '+' : ''}
-      {change}%
-    </span>
-  )
-}
-
-const METRICS: { label: string; get: (s: PeriodStats) => number }[] = [
-  { label: 'Episodes', get: (s) => s.episodes },
-  { label: 'Movies', get: (s) => s.movies },
-  { label: 'Hours, estimated', get: (s) => hoursOf(s.minutes) },
-  { label: 'Days you watched', get: (s) => s.activeDays },
-  { label: 'Series completed', get: (s) => s.completedSeries },
-  { label: 'Longest streak (days)', get: (s) => s.longestStreak?.days ?? 0 },
-]
-
-export function Compared({ review: r }: { review: YearReview }) {
-  const c = r.comparison
-  if (!c)
-    return (
-      <Chapter n={6} eyebrow="Year compared" title="Your first year in WatchTrack">
-        <div className="rounded-3xl border border-dashed border-white/15 p-6 sm:p-8 lg:rounded-2xl lg:p-6">
-          <p className="text-lg font-medium">No {r.year - 1} history to compare with</p>
-          <p className="mt-2 max-w-2xl text-fg-2">
-            Nothing was logged before {formatDay(r.coverage.from, true)}. That isn't zero, it just wasn't tracked, so no comparison is made up. Next year, this is where you'll see how {r.year} measures up.
-          </p>
-        </div>
-      </Chapter>
-    )
-  const prevEp = c.previous.episodes
-  const curEp = c.current.episodes
-  const change = c.fair ? percentChange(curEp, prevEp) : null
-  return (
-    <Chapter n={6} eyebrow="Year compared" title={`${r.year} against ${c.previousYear}`} intro={compareIntro(c)}>
-      <div className="grid gap-8 lg:gap-4">
-        <div>
-          <p className="text-7xl font-extrabold tracking-tight sm:text-8xl lg:text-6xl">
-            <span className={change !== null && change > 0 ? 'review-ink' : ''}>
-              {change !== null ? `${change > 0 ? '+' : ''}${change}%` : `${curEp - prevEp > 0 ? '+' : ''}${(curEp - prevEp).toLocaleString()}`}
-            </span>
-          </p>
-          <p className="mt-2 text-lg text-fg-2 lg:mt-1 lg:text-base">
-            {change !== null ? (change >= 0 ? 'more episodes' : 'fewer episodes') : curEp - prevEp >= 0 ? 'more episodes' : 'fewer episodes'} than {c.previousYear}
-            {c.narrowed || c.toToday ? ', over the same dates' : ''}.
-          </p>
-        </div>
-        <ul className="grid gap-x-8 sm:grid-cols-2">
-          {METRICS.map((m) => {
-            const prev = m.get(c.previous)
-            const cur = m.get(c.current)
-            const max = Math.max(1, prev, cur)
-            return (
-              <li key={m.label} className="space-y-2 border-b border-white/6 py-4 lg:space-y-1.5 lg:py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-sm text-fg-2">{m.label}</p>
-                  <Delta current={cur} previous={prev} fair={c.fair} />
-                </div>
-                <Bar year={c.previousYear} value={prev} max={max} muted />
-                <Bar year={r.year} value={cur} max={max} />
+              <li key={a.id} title={a.reason} className="inline-flex items-center gap-1.5 rounded-full border border-accent-line bg-white/5 px-3 py-1 text-xs font-medium text-fg-2">
+                <I className="size-3.5 text-accent-text" aria-hidden /> A bit of {a.name.replace(/^The /, 'the ')}
               </li>
             )
           })}
         </ul>
-      </div>
-    </Chapter>
-  )
-}
-
-function Bar({ year, value, max, muted = false }: { year: number; value: number; max: number; muted?: boolean }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className={`w-10 text-[11px] tabular-nums ${muted ? 'text-muted' : 'font-semibold text-fg'}`}>{year}</span>
-      <span className="h-2 flex-1 overflow-hidden rounded-full bg-white/6">
-        <span className={`review-bar block h-full origin-left rounded-full ${muted ? 'bg-white/25' : 'bg-linear-to-r from-accent to-highlight'}`} style={{ width: `${(value / max) * 100}%` }} />
-      </span>
-      <span className={`w-12 text-right text-sm tabular-nums ${muted ? 'text-muted' : 'font-semibold'}`}>{value.toLocaleString()}</span>
-    </div>
-  )
-}
-
-function compareIntro(c: Comparison): string {
-  const dates = `${formatDay(c.previousFrom)} – ${formatDay(c.previousTo)}`
-  if (!c.fair) return `You started logging on ${formatDay(c.previousFrom, true)}, so there are only a few days to compare: the numbers are shown, but not as percentages.`
-  if (c.narrowed) return `Compared over ${dates} in both years: you started logging on ${formatDay(c.previousFrom, true)}, so earlier dates aren't counted against you.`
-  if (c.toToday) return `Compared over ${dates} in both years, since this year isn't over yet.`
-  return 'Both whole years, side by side.'
-}
-
-// ---------- 7. Looking back ----------
-
-export function LookingBack({ summary, insights }: { summary: string; insights: Insight[] }) {
-  return (
-    <Chapter n={7} eyebrow="Looking back" title="Your year, in a few lines">
-      <blockquote className="max-w-4xl border-l-2 border-accent pl-5 text-2xl leading-snug font-medium text-balance sm:pl-8 sm:text-3xl lg:pl-5 lg:text-xl">{summary}</blockquote>
-      {insights.length > 0 && (
-        <ul className="grid gap-x-10 sm:grid-cols-2 lg:grid-cols-1">
-          {insights.map((i, n) => (
-            <li key={i.id} className="review-rise flex items-start gap-3 border-b border-white/6 py-4 lg:py-3" style={{ '--rise-delay': `${n * 50}ms` } as CSSProperties}>
-              <Medal className="mt-0.5 size-4 shrink-0 text-accent-text" aria-hidden />
-              <span className="text-fg-2">{i.text}</span>
+      )}
+      <details className="mx-auto mt-8 max-w-xl text-left text-xs text-muted">
+        <summary className="cursor-pointer text-center font-medium text-fg-2 hover:text-fg">How this is decided</summary>
+        <p className="mt-2">Fixed rules on your own watching. The highest score wins, measured as how far past its threshold you are:</p>
+        <ul className="mt-2 space-y-1">
+          {PERSONALITY_RULES.map((rule) => (
+            <li key={rule.id}>
+              <span className="font-medium text-fg-2">{rule.name}</span>: {rule.rule}
             </li>
           ))}
         </ul>
-      )}
-    </Chapter>
+      </details>
+    </section>
   )
 }
 
 // ---------- Ending ----------
 
-export function Finale({ review: r, standout, byId, onShare }: { review: YearReview; standout: Standout; byId: (id: string) => Title | undefined; onShare: () => void }) {
-  const top = r.top[0]
-  const t = top && byId(top.titleId)
-  const totals = [r.stats.episodes && plural(r.stats.episodes, 'episode'), r.stats.movies && plural(r.stats.movies, 'movie'), `≈${plural(hoursOf(r.stats.minutes), 'hour')}`].filter(Boolean).join(' · ')
+/** Every title of the year as a fading poster wall, with the share button over it. */
+export function Finale({ review: r, byId, compare, onShare }: { review: YearReview; byId: ById; compare: string | null; onShare: () => void }) {
+  const own = r.watched.filter((t) => byId(t.titleId)).slice(0, 40)
+  // Decoration only (hidden from screen readers): a small year's posters repeat to fill the wall.
+  const wall = own.length ? Array.from({ length: Math.max(own.length, 40) }, (_, i) => own[i % own.length]) : []
   return (
-    <section aria-labelledby="review-finale" className="review-rise relative isolate overflow-hidden rounded-[2rem] border border-accent-line/60 p-6 text-center sm:p-14 lg:rounded-3xl lg:p-10">
-      <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(70%_60%_at_50%_0%,rgb(124_196_164/0.38),transparent_70%),radial-gradient(50%_50%_at_50%_110%,rgb(233_184_114/0.14),transparent_70%)]" />
-      <p className="eyebrow text-accent-text">{r.inProgress ? 'So far' : 'That’s a wrap'}</p>
-      <h2 id="review-finale" className="mt-3 text-4xl font-semibold tracking-tight text-balance sm:text-6xl lg:text-4xl xl:text-5xl">
-        That was your {r.year}{r.inProgress ? ', so far' : ''}.
+    <section aria-labelledby="review-finale" className="review-rise relative isolate overflow-hidden rounded-[2rem] border border-white/8 px-5 py-20 text-center sm:px-10 sm:py-28">
+      <ul aria-hidden className="absolute inset-0 -z-20 grid grid-cols-5 content-center gap-2 p-2 opacity-35 sm:grid-cols-8 lg:grid-cols-10">
+        {wall.map((t, i) => (
+          <li key={i}>
+            <Art id={t.titleId} byId={byId} className="w-full rounded-md" />
+          </li>
+        ))}
+      </ul>
+      <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(70%_70%_at_50%_50%,rgb(17_14_11/0.92),rgb(17_14_11/0.6))]" />
+      <p className="eyebrow text-highlight">{r.inProgress ? 'So far' : 'That’s a wrap'}</p>
+      <h2 id="review-finale" className="font-display mx-auto mt-3 max-w-3xl text-5xl leading-[1.02] tracking-tight text-balance sm:text-7xl">
+        That was your {r.year}
+        {r.inProgress ? ', so far' : ''}.
       </h2>
-
-      <div className="mx-auto mt-10 grid max-w-3xl gap-8 sm:grid-cols-2 sm:text-left lg:mt-8">
-        <div>
-          <p className="eyebrow">Your standout</p>
-          <p className="mt-2 flex flex-wrap items-baseline gap-x-3 max-sm:justify-center">
-            <span className="review-ink text-7xl font-extrabold tracking-tight lg:text-6xl">{standout.value}</span>
-            <span className="text-lg font-medium">{standout.unit}</span>
-          </p>
-          <p className="text-sm text-muted">{standout.detail}</p>
-        </div>
-        {top && (
-          <div>
-            <p className="eyebrow">Your top title</p>
-            <div className="mt-3 flex items-center gap-4 max-sm:justify-center">
-              <Poster poster={t?.poster ?? null} source={t?.source ?? null} title={top.title} mediaType={top.mediaType} className="w-14 shrink-0 rounded-lg" />
-              <div className="min-w-0 text-left">
-                <p className="line-clamp-2 text-xl font-semibold wrap-anywhere">{top.title}</p>
-                <p className="text-sm text-muted">{countText(top)}</p>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <p className="mt-10 text-lg text-fg-2 lg:mt-8 lg:text-base">{totals}</p>
-      <button type="button" className="btn-primary mt-8 min-h-14 rounded-full px-8 text-base lg:mt-6 lg:min-h-12" onClick={onShare}>
+      {compare && <p className="mx-auto mt-5 max-w-lg text-lg text-fg-2">{compare}</p>}
+      <button type="button" className="btn-primary mt-10 min-h-14 rounded-full px-8 text-base" onClick={onShare}>
         <Share2 className="size-5" aria-hidden /> Share your year
       </button>
-      <div className="mt-12 flex flex-col items-center gap-2 text-sm text-muted lg:mt-8">
-        <span className="flex items-center gap-2 text-fg">
-          <Logo className="size-6" />
-        </span>
+      <div className="mt-12 flex flex-col items-center gap-2 text-sm text-muted">
+        <Logo className="size-6" />
         Your watching story, your way.
       </div>
     </section>
   )
 }
 
-/** The small print: what's counted, what's estimated, and anything that was left out. */
+/** The small print: what's counted, and anything that was left out. */
 export function DataNotes({ review: r, undated, duplicates }: { review: YearReview; undated: number; duplicates: number }) {
   return (
     <aside className="space-y-1 rounded-2xl border border-dashed border-white/12 p-4 text-xs text-muted">
-      <p className="font-medium text-fg-2">About these numbers</p>
+      <p className="font-medium text-fg-2">About your year</p>
       <p>Worked out on this device from what you logged in WatchTrack. Nothing is uploaded or sent anywhere.</p>
       <p>
-        Hours are estimates from typical lengths (anime {RUNTIME_MINUTES.anime} min, TV {RUNTIME_MINUTES.tv} min, movies {RUNTIME_MINUTES.movie} min), since WatchTrack doesn't store runtimes.
+        Only episodes and movies you marked watched count; completed series are the ones you marked completed.{' '}
+        {r.corrections ? `Your ${plural(r.corrections, 'manual progress change')} this year ${r.corrections === 1 ? "isn't" : "aren't"} counted as watches.` : 'Jumping your progress ahead isn’t counted as watching.'}
       </p>
-      <p>Only episodes you marked watched count. {r.corrections ? `Your ${plural(r.corrections, 'manual progress change')} this year ${r.corrections === 1 ? "isn't" : "aren't"} counted as watches.` : 'Jumping your progress ahead isn’t counted as watching.'}</p>
       {(undated > 0 || duplicates > 0) && (
         <p>
           {undated > 0 && `${plural(undated, 'entry', 'entries')} with an unreadable date ${undated === 1 ? 'was' : 'were'} left out. `}

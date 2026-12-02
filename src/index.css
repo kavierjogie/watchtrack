@@ -370,6 +370,27 @@ dialog[data-closing]::backdrop {
 .review-orb {
   animation: review-drift 16s ease-in-out infinite alternate;
 }
+/* Cover posters bob gently at their own tilt; the personality ring turns slowly. */
+@keyframes review-float {
+  from {
+    transform: rotate(var(--tilt, 0deg)) translateY(0);
+  }
+  to {
+    transform: rotate(var(--tilt, 0deg)) translateY(-10px);
+  }
+}
+.review-float {
+  transform: rotate(var(--tilt, 0deg));
+  animation: review-float 5s ease-in-out infinite alternate;
+}
+@keyframes review-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+.review-spin {
+  animation: review-spin 18s linear infinite;
+}
 /* The share preview cross-fades between designs. */
 @keyframes review-fade {
   from {
@@ -382,6 +403,8 @@ dialog[data-closing]::backdrop {
 }
 @media (prefers-reduced-motion: reduce) {
   .review-orb,
+  .review-float,
+  .review-spin,
   .review-fade {
     animation: none;
   }

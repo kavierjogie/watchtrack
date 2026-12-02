@@ -1,7 +1,7 @@
 import { formatDay, MONTHS, percentChange, toHours, WEEKDAYS, type YearReview } from './review'
 
 /**
- * The words around the numbers: a watching personality, personal insights and a closing summary. Every line is
+ * The words around the numbers: a watching personality, personal insights and the headline. Every line is
  * computed from the review, with fixed thresholds, so the same history always says the same thing, and nothing is
  * said when there isn't enough data to back it up.
  */
@@ -186,24 +186,7 @@ export function reviewInsights(r: YearReview): Insight[] {
   return out
 }
 
-// ---------- Closing summary ----------
-
-/** A short paragraph about the year, built only from facts in the review. */
-export function lookingBack(r: YearReview, personality: Personality | null): string {
-  const parts: string[] = []
-  const whole = r.inProgress ? `So far in ${r.year}` : `In ${r.year}`
-  const what = [r.stats.episodes ? plural(r.stats.episodes, 'episode') : '', r.stats.movies ? plural(r.stats.movies, 'movie') : ''].filter(Boolean).join(' and ')
-  parts.push(`${whole}, you watched ${what} across ${plural(r.titles, 'title')}, on ${plural(r.stats.activeDays, 'different day')}.`)
-  const top = r.top[0]
-  if (top && top.count >= 2) parts.push(`${top.title} kept pulling you back, ${top.count} times in all.`)
-  const month = standoutMonth(r)
-  if (month) parts.push(`${MONTHS[month.month]} was your busiest month.`)
-  if (r.stats.longestStreak && r.stats.longestStreak.days >= 3) parts.push(`At your best, you didn't miss a day for ${r.stats.longestStreak.days} days straight.`)
-  if (personality && personality.id !== 'easygoing') parts.push(`All of which makes you ${personality.name.replace(/^The /, 'the ')}.`)
-  return parts.join(' ')
-}
-
-// ---------- Headline and standout (shared by the page's opening and ending, and the share cards) ----------
+// ---------- Headline ----------
 
 const HEADLINES: Partial<Record<PersonalityId, string>> = {
   anime: 'A year full of anime adventures.',
@@ -223,25 +206,6 @@ export function reviewHeadline(r: YearReview, personality: Personality | null): 
   if (!r.stats.episodes) return `Your ${r.year}, one movie at a time.`
   if (r.stats.episodes >= 300) return 'Your year, measured in episodes.'
   return r.inProgress ? `Your ${r.year}, one episode at a time.` : `You watched your way through ${r.year}.`
-}
-
-export interface Standout {
-  /** The big number, already formatted. */
-  value: string
-  /** What it counts, read straight after the number ("days in a row"). */
-  unit: string
-  detail: string
-}
-
-/** The year's most impressive record, for the ending and the share cards. Always returns something for a non-empty year. */
-export function standoutRecord(r: YearReview): Standout {
-  const s = r.stats.longestStreak
-  if (s && s.days >= 7) return { value: String(s.days), unit: 'days in a row', detail: `Your longest streak, ${formatDay(s.from)} – ${formatDay(s.to)}.` }
-  if (r.biggestDay && r.biggestDay.count >= 6) return { value: String(r.biggestDay.count), unit: 'watched in one day', detail: `Your biggest day, on ${formatDay(r.biggestDay.day)}.` }
-  const m = standoutMonth(r)
-  if (m) return { value: m.count.toLocaleString(), unit: `watches in ${MONTHS[m.month]}`, detail: 'Your busiest month of the year.' }
-  if (s && s.days >= 3) return { value: String(s.days), unit: 'days in a row', detail: `Your longest streak, ${formatDay(s.from)} – ${formatDay(s.to)}.` }
-  return { value: r.stats.activeDays.toLocaleString(), unit: r.stats.activeDays === 1 ? 'day with something on' : 'days with something on', detail: `Across ${plural(r.titles, 'title')}.` }
 }
 
 // ---------- Highlight reel (the share card that celebrates one achievement) ----------

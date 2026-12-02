@@ -128,7 +128,26 @@ describe('titles', () => {
     const c = make('C', 'anime')
     const r = review([a, b, c], [ep(a, at(2026, 2, 1), 1), ep(b, at(2026, 2, 1), 7, 2), ep(c, at(2025, 2, 1), 1), ep(c, at(2026, 2, 2), 2)])
     expect(r.seriesStarted).toBe(1)
+    expect(r.started).toEqual([{ titleId: a.id, day: '2026-02-01' }])
     expect(r.seriesWatched).toBe(3)
+  })
+
+  it('knows each title’s days, the year’s first and last watch, each month’s titles, genre posters and what was finished', () => {
+    const done = make('Severance', 'tv', { status: 'completed', completedAt: at(2026, 3, 9), genres: ['Drama', 'Mystery'] })
+    const f = make('Frieren', 'anime', { genres: ['Drama'] })
+    const r = review([done, f], [ep(f, at(2026, 1, 5), 1), ep(done, at(2026, 3, 1), 1, 1), ep(done, at(2026, 3, 1, 21), 2, 1), ep(done, at(2026, 3, 8), 3, 1), ep(f, at(2026, 3, 9), 2)])
+    expect(r.top[0]).toMatchObject({ title: 'Severance', count: 3, days: 2, first: '2026-03-01', last: '2026-03-08' })
+    expect(r.watched.map((t) => t.title)).toEqual(['Severance', 'Frieren'])
+    expect([r.first, r.last]).toEqual([
+      { titleId: f.id, day: '2026-01-05' },
+      { titleId: f.id, day: '2026-03-09' },
+    ])
+    expect(r.byMonth[2].titles).toEqual([
+      { titleId: done.id, count: 3 },
+      { titleId: f.id, count: 1 },
+    ])
+    expect(r.genres[0]).toEqual({ name: 'Drama', titles: 2, titleIds: [done.id, f.id] })
+    expect(r.completedTitles).toEqual([done.id])
   })
 
   it('reports the furthest episode reached in an overall-numbered series', () => {

@@ -215,6 +215,10 @@ export interface TopTitle {
   minutes: number
   /** Marked completed during this year. */
   completed: boolean
+  /** Different days you watched it this year, and the first and last of them (local day keys). */
+  days: number
+  first: string
+  last: string
 }
 
 export interface MonthStats {
@@ -224,6 +228,8 @@ export interface MonthStats {
   minutes: number
   /** The title watched most that month (ties: the one watched first). */
   top: { title: string; count: number } | null
+  /** Every title watched that month, most watched first (ties: the one watched first). */
+  titles: { titleId: string; count: number }[]
 }
 
 export interface Moment {
@@ -295,8 +301,17 @@ export interface YearReview {
   /** Watches per month across the months covered; null under ~6 weeks of coverage. */
   perMonth: number | null
   top: TopTitle[]
-  /** Genres of the titles watched this year (from each title's own genre list), most titles first. */
-  genres: { name: string; titles: number }[]
+  /** Every title watched this year, ranked like `top` (deleted titles left out). */
+  watched: TopTitle[]
+  /** The year's first watch, and its last. */
+  first: { titleId: string; day: string }
+  last: { titleId: string; day: string }
+  /** Series started from episode 1 this year, in the order you started them. */
+  started: { titleId: string; day: string }[]
+  /** Series (not movies) marked completed this year, in the order you finished them. */
+  completedTitles: string[]
+  /** Genres of the titles watched this year (from each title's own genre list), most titles first, with those titles ranked. */
+  genres: { name: string; titles: number; titleIds: string[] }[]
   /** Titles watched this year that have any genre listed: what `genres` shares are out of. */
   genreTitles: number
   /** Series (not movies) marked completed in each month of the year. */
@@ -324,10 +339,10 @@ export function buildYearReview(index: ReviewIndex, year: number, now = Date.now
 
   const n = daysInYear(year)
   const perDay = new Array<number>(n).fill(0)
-  const byMonth: MonthStats[] = Array.from({ length: 12 }, () => ({ watches: 0, episodes: 0, movies: 0, minutes: 0, top: null }))
+  const byMonth: MonthStats[] = Array.from({ length: 12 }, () => ({ watches: 0, episodes: 0, movies: 0, minutes: 0, top: null, titles: [] }))
   const monthTitle = Array.from({ length: 12 }, () => new Map<string, number>())
   const byWeekday = new Array<number>(7).fill(0)
-  const perTitle = new Map<string, { count: number; minutes: number }>()
+  const perTitle = new Map<string, { count: number; minutes: number; days: number; first: string; last: string }>()
   const perTitleDay = new Map<string, number>()
   const series = new Set<string>()
   const animeTitles = new Set<string>()
@@ -349,7 +364,13 @@ export function buildYearReview(index: ReviewIndex, year: number, now = Date.now
     perDay[dayOfYear(w.day)]++
     byWeekday[weekdayOf(w.day)]++
     const pt = perTitle.get(w.titleId)
-    perTitle.set(w.titleId, { count: (pt?.count ?? 0) + 1, minutes: (pt?.minutes ?? 0) + w.minutes })
+    // Watches are in time order, so a new day for a title is always later than its last one.
+    if (pt) {
+      pt.count++
+      pt.minutes += w.minutes
+      if (pt.last !== w.day) pt.days++
+      pt.last = w.day
+    } else perTitle.set(w.titleId, { count: 1, minutes: w.minutes, days: 1, first: w.day, last: w.day })
     if (w.kind === 'movie') movies.add(w.titleId)
     else {
       series.add(w.titleId)
@@ -370,6 +391,8 @@ export function buildYearReview(index: ReviewIndex, year: number, now = Date.now
     let best: { id: string; count: number } | null = null
     for (const [id, c] of map) if (!best || c > best.count) best = { id, count: c }
     byMonth[m].top = best && { title: titleName(index, best.id), count: best.count }
+    // Stable sort: equal counts keep first-watched order.
+    byMonth[m].titles = [...map].map(([titleId, count]) => ({ titleId, count })).sort((a, b) => b.count - a.count)
   }
 
   const stats = periodStats(index, `${year}-01-01`, `${year}-12-31`)
@@ -427,33 +450,39 @@ export function buildYearReview(index: ReviewIndex, year: number, now = Date.now
     const t = index.titles.get(titleId)
     if (!t) continue
     const completed = t.status === 'completed' && !!t.completedAt && new Date(t.completedAt).getFullYear() === year
-    top.push({ titleId, title: t.title, mediaType: t.mediaType, count: v.count, minutes: v.minutes, completed })
+    top.push({ titleId, title: t.title, mediaType: t.mediaType, count: v.count, minutes: v.minutes, completed, days: v.days, first: v.first, last: v.last })
   }
   top.sort((a, b) => b.count - a.count || a.title.localeCompare(b.title))
 
   // Genres as each title lists them ("Anime" is a format here, not a genre); a title counts once per genre.
-  const genreCount = new Map<string, number>()
+  // Walked in ranked order, so each genre's titles come out most watched first.
+  const genreIds = new Map<string, string[]>()
   let genreTitles = 0
-  for (const titleId of perTitle.keys()) {
+  for (const { titleId } of top) {
     const names = new Set((index.titles.get(titleId)?.genres ?? []).map((g) => g.trim()).filter((g) => g && g.toLowerCase() !== 'anime'))
     if (names.size) genreTitles++
-    for (const g of names) genreCount.set(g, (genreCount.get(g) ?? 0) + 1)
+    for (const g of names) genreIds.set(g, [...(genreIds.get(g) ?? []), titleId])
   }
-  const genres = [...genreCount].map(([name, titles]) => ({ name, titles })).sort((a, b) => b.titles - a.titles || a.name.localeCompare(b.name))
+  const genres = [...genreIds].map(([name, titleIds]) => ({ name, titles: titleIds.length, titleIds })).sort((a, b) => b.titles - a.titles || a.name.localeCompare(b.name))
 
   // Same rule as periodStats' completedSeries, split by month.
   const completedByMonth = new Array<number>(12).fill(0)
+  const finished: { id: string; at: number }[] = []
   for (const t of index.titles.values()) {
     if (t.mediaType === 'movie' || t.status !== 'completed' || !t.completedAt || Number.isNaN(Date.parse(t.completedAt))) continue
     const d = dayKey(new Date(t.completedAt))
-    if (d.startsWith(`${year}-`)) completedByMonth[Number(d.slice(5, 7)) - 1]++
+    if (!d.startsWith(`${year}-`)) continue
+    completedByMonth[Number(d.slice(5, 7)) - 1]++
+    finished.push({ id: t.id, at: Date.parse(t.completedAt) })
   }
+  finished.sort((a, b) => a.at - b.at)
 
-  let seriesStarted = 0
+  const started: YearReview['started'] = []
   for (const id of series) {
     const f = index.firstWatch.get(id)
-    if (f && f.year === year && f.kind === 'episode' && f.episode === 1 && (f.season == null || f.season === 1)) seriesStarted++
+    if (f && f.year === year && f.kind === 'episode' && f.episode === 1 && (f.season == null || f.season === 1)) started.push({ titleId: id, day: f.day })
   }
+  started.sort((a, b) => a.day.localeCompare(b.day))
 
   // The year's story, in date order.
   moments.unshift({ kind: 'first', day: ws[0].day, title: 'First watch of the year', detail: titleName(index, ws[0].titleId) })
@@ -483,7 +512,7 @@ export function buildYearReview(index: ReviewIndex, year: number, now = Date.now
     distinctMovies: movies.size,
     movieRewatches: stats.movies - movies.size,
     seriesWatched: series.size,
-    seriesStarted,
+    seriesStarted: started.length,
     byMonth,
     byWeekday,
     busiestMonth,
@@ -500,6 +529,11 @@ export function buildYearReview(index: ReviewIndex, year: number, now = Date.now
     perActiveDay: ws.length / stats.activeDays,
     perMonth: coverageDays >= 45 ? ws.length / (coverageDays / 30.44) : null,
     top: top.slice(0, topCount),
+    watched: top,
+    first: { titleId: ws[0].titleId, day: ws[0].day },
+    last: { titleId: last.titleId, day: last.day },
+    started,
+    completedTitles: finished.map((f) => f.id),
     genres,
     genreTitles,
     completedByMonth,

@@ -72,42 +72,45 @@ const text = () => document.body.textContent ?? ''
 const yearButtons = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Choose a year"] button')]
 
 describe('Year in review page', () => {
-  it('tells the whole year as an opening, seven chapters and an ending, from local history, without touching the network', async () => {
+  it('tells the year in posters, from local history, without touching the network', async () => {
     await seed()
     await open()
-    const chapters = [...document.querySelectorAll('section[aria-labelledby^="chapter-"] h2')].map((h) => h.textContent)
-    expect(chapters).toHaveLength(7) // + the opening, which is the page's h1, and the finale
     expect(document.querySelector('h1')?.textContent).toMatch(/2026/)
+    // Frieren leads 2026: title of the year, then the ranked Top Two.
+    expect(document.querySelector('#yr-award-h')?.textContent).toBe('Frieren')
+    expect(text()).toContain('Your anime of the year')
+    expect(text()).toContain('You came back to it on 3 different days')
+    expect(document.querySelector('#yr-top-h')?.textContent).toBe('The Top Two')
+    expect(text()).toContain('A year in posters')
+    expect(text()).toContain('Opened the year')
     expect(document.querySelector('#review-finale')?.textContent).toContain('That was your 2026')
-    expect(text()).toContain('You watched')
-    expect(text()).toContain('Month by month')
-    expect(text()).toContain('3-day streak')
-    expect(text()).toContain('Longest streak')
-    expect(text()).toContain('2026 against 2025')
-    expect(text()).toContain('Frieren')
+    // The analytics-dashboard chapters are gone.
+    for (const gone of ['Month by month', 'Your records', '2026 against 2025', 'Your year, in a few lines']) expect(text()).not.toContain(gone)
     // Corrections aren't counted, and the page says so.
     expect(text()).toContain("Your 1 manual progress change this year isn't counted as watches.")
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('switches years and compares honestly', async () => {
+  it('switches years without inventing anything', async () => {
     await seed()
     await open()
     expect(yearButtons().map((b) => b.textContent)).toEqual(['2026', '2025'])
     await act(async () => yearButtons()[1].click())
     await settle()
     expect(document.querySelector('h1')?.textContent).toContain('2025')
-    // Nothing was logged before 2025: no comparison is invented.
-    expect(text()).toContain('Your first year in WatchTrack')
-    // Unlogged history is named as untracked, never shown as zero.
-    expect(text()).toContain("isn't zero, it just wasn't tracked")
-    expect(text()).not.toContain('2025 against 2024')
+    // One title is no ranking, and two watches make no binge or personality.
+    expect(document.querySelector('#yr-top')).toBeNull()
+    expect(document.querySelector('#yr-binge')).toBeNull()
+    expect(document.querySelector('#yr-personality')).toBeNull()
+    // Logged months that had nothing are quiet, not hidden.
+    expect(text()).toContain('A quiet month')
   })
 
   it('makes no network request when the share panel opens either', async () => {
     await seed()
     await open()
     const make = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Share your year'))!
+    expect(document.querySelector('#yr-top button')).toBeNull() // Top Two: too few for a Top Five card
     await act(async () => make.click())
     // The image code is a lazy chunk: give it a moment to load and (in jsdom) fail to draw.
     for (let i = 0; i < 20 && !text().includes("Couldn't draw this card"); i++) await settle()

@@ -4,17 +4,19 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { EmptyState } from '../components/cards'
 import { ShareStudio } from '../components/review/ShareCards'
-import { Calendar, Compared, DataNotes, Finale, Intro, Journey, LookingBack, Moments, PersonalityCard, Top5 } from '../components/review/sections'
+import { Awards, Binge, Cover, DataNotes, Finale, Genres, PersonalityBadge, Timeline, TitleOfYear, TopFive } from '../components/review/sections'
 import { listAllHistory } from '../lib/db'
 import { buildYearReview, indexHistory, reviewYears } from '../lib/review'
 import type { ShareData } from '../lib/reviewImage'
-import { lookingBack, reviewHeadline, reviewHighlights, reviewInsights, standoutRecord, watchingPersonality } from '../lib/reviewStory'
+import { reviewHeadline, reviewHighlights, reviewInsights, watchingPersonality } from '../lib/reviewStory'
 import type { HistoryEntry } from '../lib/types'
 import { useLibrary } from '../state/library'
 
 /**
- * Your year in WatchTrack: an opening, seven chapters and a closing screen, on an always-midnight stage. Everything is worked out on this device from the watch history
- * (lib/review.ts for the numbers, lib/reviewStory.ts for the words); this page only lays it out.
+ * Your year in WatchTrack, told in posters: a cover, the title of the year, the Top Five (the share card's centrepiece),
+ * a poster timeline, the biggest binge, genres, awards, a personality badge and a closing wall. Sections with nothing
+ * true to say are left out. Everything is worked out on this device from the watch history (lib/review.ts for the
+ * numbers, lib/reviewStory.ts for the words); this page only lays it out.
  */
 export function YearReviewPage() {
   const lib = useLibrary()
@@ -47,7 +49,8 @@ export function YearReviewPage() {
   const year = years.includes(asked) ? asked : (years[0] ?? new Date(now).getFullYear())
   const review = useMemo(() => (index ? buildYearReview(index, year, now) : null), [index, year, now])
   const personality = useMemo(() => (review ? watchingPersonality(review) : null), [review])
-  const insights = useMemo(() => (review ? reviewInsights(review) : []), [review])
+  // The one comparison worth a line: only when last year has enough logged to compare fairly.
+  const compare = useMemo(() => (review ? (reviewInsights(review).find((i) => i.id === 'compare')?.text ?? null) : null), [review])
   const highlights = useMemo(() => (review ? reviewHighlights(review) : []), [review])
   const share = useMemo<ShareData | null>(() => (review ? { review, personality, highlights } : null), [review, personality, highlights])
   // Only these posters go on the cards: the top titles, and the lead highlight's title.
@@ -91,7 +94,7 @@ export function YearReviewPage() {
       <EmptyState
         icon={CalendarHeart}
         title="Nothing logged yet"
-        body="Mark episodes and movies watched, and your year in review fills in here: your top shows, streaks, busiest months and watching personality. It's worked out on this device and never uploaded."
+        body="Mark episodes and movies watched, and your year in review fills in here: your title of the year, Top Five, biggest binge and watching personality. It's worked out on this device and never uploaded."
         action={
           <Link to="/" className="btn-primary">
             Go to Home
@@ -102,19 +105,16 @@ export function YearReviewPage() {
 
   return (
     <div className="review-stage relative -mx-4 overflow-hidden text-fg sm:mx-auto sm:max-w-6xl sm:rounded-[2rem] sm:border sm:border-white/6 sm:shadow-pop">
-      <Intro review={review} headline={reviewHeadline(review, personality?.main ?? null)} years={years} year={year} onYear={chooseYear} />
-      <div className="space-y-24 px-5 pb-12 pt-10 sm:space-y-28 sm:px-10 sm:pt-16 lg:space-y-16 lg:px-10 lg:pt-6">
-        <Journey review={review} />
-        <Calendar review={review} />
-        <PersonalityCard review={review} personality={personality} />
-        <Moments review={review} byId={lib.byId} />
-        <Top5 review={review} byId={lib.byId} />
-        {/* Two text-led chapters share a row on desktop instead of each taking a screen. */}
-        <div className="grid gap-y-24 sm:gap-y-28 lg:grid-cols-2 lg:gap-x-12">
-          <Compared review={review} />
-          <LookingBack summary={lookingBack(review, personality?.main ?? null)} insights={insights} />
-        </div>
-        <Finale review={review} standout={standoutRecord(review)} byId={lib.byId} onShare={() => setSharing(true)} />
+      <Cover review={review} headline={reviewHeadline(review, personality?.main ?? null)} byId={lib.byId} years={years} year={year} onYear={chooseYear} />
+      <div className="space-y-28 px-5 pb-12 pt-6 sm:space-y-36 sm:px-10">
+        <TitleOfYear review={review} byId={lib.byId} />
+        <TopFive review={review} byId={lib.byId} onShare={() => setSharing(true)} />
+        <Timeline review={review} byId={lib.byId} />
+        <Binge review={review} byId={lib.byId} />
+        <Genres review={review} byId={lib.byId} />
+        <Awards review={review} byId={lib.byId} />
+        <PersonalityBadge personality={personality} />
+        <Finale review={review} byId={lib.byId} compare={compare} onShare={() => setSharing(true)} />
         <DataNotes review={review} undated={index.undated} duplicates={index.duplicates} />
       </div>
       <AnimatePresence>{sharing && <ShareStudio key={year} data={share} titles={shareTitles} onClose={() => setSharing(false)} />}</AnimatePresence>
