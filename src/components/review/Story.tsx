@@ -89,7 +89,10 @@ function Eyebrow({ children, delay = 0, className = 'text-highlight' }: { childr
   )
 }
 
-/** A chapter's frame: centred, scrolls inside itself on very short screens, and keeps clear of the bars. */
+/**
+ * A chapter's frame: centred, keeps clear of the bars, and scrolls inside itself only on very short screens.
+ * --story-h is the height left for content; desktop layouts cap posters and display type against it so a chapter fits.
+ */
 function Page({ children, backdrop, className = '' }: { children: ReactNode; backdrop?: ReactNode; className?: string }) {
   return (
     <div className="absolute inset-0 overflow-hidden">
@@ -99,7 +102,7 @@ function Page({ children, backdrop, className = '' }: { children: ReactNode; bac
         </div>
       )}
       <div className="story-scroll absolute inset-0 overflow-y-auto overscroll-contain">
-        <div className={`mx-auto flex min-h-full w-full max-w-6xl flex-col justify-center px-5 pb-24 pt-20 sm:px-10 sm:pb-28 ${className}`}>{children}</div>
+        <div className={`mx-auto flex min-h-full w-full max-w-6xl flex-col justify-center overflow-clip px-5 pb-24 pt-20 [--story-h:calc(100dvh-12rem)] sm:px-10 sm:pb-28 lg:pb-16 lg:[--story-h:calc(100dvh-9rem)] ${className}`}>{children}</div>
       </div>
     </div>
   )
@@ -232,14 +235,14 @@ function Numbers({ r, byId }: { r: YearReview; byId: ById }) {
       <m.h2 {...rise(0.05)} className="font-display mt-3 max-w-2xl text-3xl tracking-tight text-balance sm:text-5xl">
         {r.inProgress ? 'Here’s your year so far, counted.' : `Here’s ${r.year}, counted.`}
       </m.h2>
-      <m.div {...rise(0.2)} className="mt-8 flex flex-wrap items-end gap-x-5 gap-y-1">
-        <Count value={lead.n} className="review-ink text-[clamp(5rem,26vw,12rem)] font-extrabold leading-[0.85] tracking-[-0.05em]" />
+      <m.div {...rise(0.2)} className="mt-8 flex flex-wrap items-end gap-x-5 gap-y-1 md:mt-[min(2rem,4dvh)]">
+        <Count value={lead.n} className="review-ink text-[clamp(5rem,26vw,12rem)] font-extrabold leading-[0.85] tracking-[-0.05em] md:text-[clamp(5rem,calc(var(--story-h)*0.3),12rem)]" />
         <div className="pb-3">
           <p className="font-display text-3xl sm:text-5xl">{lead.unit}</p>
           {mix.includes(' · ') && <p className="text-fg-2">{mix}</p>}
         </div>
       </m.div>
-      <ul className="mt-10 grid grid-cols-2 gap-x-6 gap-y-6 border-t border-white/10 pt-6 sm:grid-cols-4">
+      <ul className="mt-10 grid grid-cols-2 gap-x-6 gap-y-6 border-t border-white/10 pt-6 sm:grid-cols-4 md:mt-[min(2.5rem,5dvh)]">
         {rest.map((x, i) => (
           <m.li key={x.label} {...rise(0.45 + i * 0.12)}>
             <Count value={x.n} className="text-4xl font-extrabold tracking-tight sm:text-5xl" />
@@ -282,7 +285,7 @@ function Reveal({ r, byId }: { r: YearReview; byId: ById }) {
   return (
     <Page backdrop={shown && <Wash id={t.titleId} byId={byId} strength={0.6} />}>
       <div className="grid items-center gap-8 md:grid-cols-[auto_minmax(0,1fr)] md:gap-14">
-        <div className="relative mx-auto w-52 sm:w-64 lg:w-80">
+        <div className="relative mx-auto w-52 sm:w-64 md:w-[min(16rem,calc(var(--story-h)*0.66))] lg:w-[min(20rem,calc(var(--story-h)*0.66))]">
           {/* Light rays behind the poster once it's out. */}
           {shown && (
             <m.span
@@ -336,7 +339,7 @@ function Reveal({ r, byId }: { r: YearReview; byId: ById }) {
           ) : (
             <>
               <Eyebrow>Your {kind} of the year</Eyebrow>
-              <h2 aria-label={t.title} className="font-display mt-3 text-5xl leading-[1.02] tracking-tight text-balance break-words sm:text-6xl lg:text-7xl">
+              <h2 aria-label={t.title} className="font-display mt-3 text-5xl leading-[1.02] tracking-tight text-balance break-words sm:text-6xl md:text-[clamp(2.5rem,calc(var(--story-h)*0.11),4.5rem)]">
                 {words.map((w, wi) => (
                   <span key={wi} aria-hidden className="inline-block whitespace-nowrap">
                     {[...w].map((ch, ci) => (
@@ -348,7 +351,7 @@ function Reveal({ r, byId }: { r: YearReview; byId: ById }) {
                   </span>
                 ))}
               </h2>
-              <m.p {...rise(0.8)} className="review-ink mt-5 text-4xl font-extrabold tracking-tight sm:text-5xl">
+              <m.p {...rise(0.8)} className="review-ink mt-5 text-4xl font-extrabold tracking-tight sm:text-5xl md:text-[clamp(2rem,calc(var(--story-h)*0.08),3rem)]">
                 {amount(t)}.
               </m.p>
               <m.p {...rise(0.95)} className="mx-auto mt-3 max-w-xl text-lg text-fg-2 md:mx-0">
@@ -414,7 +417,7 @@ function TopRanks({ r, byId }: { r: YearReview; byId: ById }) {
                   {/* How close it got to number one. */}
                   <span aria-hidden className="absolute inset-y-0 left-0 bg-linear-to-r from-accent/15 to-transparent" style={{ width: `${Math.max(8, share * 100)}%` }} />
                   <span className="relative w-10 shrink-0 text-center text-3xl font-extrabold tracking-tight text-fg-2">{rank}</span>
-                  <Art id={t.titleId} byId={byId} name={t.title} mediaType={t.mediaType} className="relative w-12 shrink-0 rounded-lg sm:w-14" />
+                  <Art id={t.titleId} byId={byId} name={t.title} mediaType={t.mediaType} className="relative w-12 shrink-0 rounded-lg sm:w-14 md:w-[clamp(2.25rem,calc(var(--story-h)*0.085),3.5rem)]" />
                   <div className="relative min-w-0">
                     <p className="line-clamp-1 font-semibold wrap-anywhere">{t.title}</p>
                     <p className="text-sm text-muted">
@@ -453,19 +456,19 @@ function Race({ race, byId }: { race: WatchingRace; byId: ById }) {
     <Page>
       <Eyebrow>The Watching Race</Eyebrow>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-        <m.h2 {...rise(0.05)} className="font-display text-4xl tracking-tight sm:text-6xl">
+        <m.h2 {...rise(0.05)} className="font-display text-4xl tracking-tight sm:text-6xl md:text-[clamp(2.25rem,calc(var(--story-h)*0.09),3.75rem)]">
           How your top {race.racers.length} got there
         </m.h2>
-        <p className="font-display text-5xl tabular-nums text-highlight sm:text-6xl" aria-live="polite">
+        <p className="font-display text-5xl tabular-nums text-highlight sm:text-6xl md:text-[clamp(2.25rem,calc(var(--story-h)*0.09),3.75rem)]" aria-live="polite">
           {MONTHS[frame.month].slice(0, 3)}
         </p>
       </div>
       <p className="mt-2 text-sm text-fg-2">Watches logged by the end of each month. Real dates, not a re-enactment.</p>
       {/* Rank numbers stay put; the titles slide past each other when one overtakes another. */}
-      <div className="mt-6 flex gap-3">
+      <div className="mt-6 flex gap-3 md:mt-[min(1.5rem,2.5dvh)]">
         <ol aria-hidden className="grid shrink-0 gap-2.5">
           {frame.order.map((i, pos) => (
-            <li key={pos} className={`flex h-15 w-6 items-center justify-end text-xl font-extrabold tabular-nums sm:h-18 ${pos === 0 && frame.counts[i] ? 'text-highlight' : 'text-muted'}`}>
+            <li key={pos} className={`flex h-15 w-6 items-center justify-end text-xl font-extrabold tabular-nums sm:h-18 md:h-[clamp(2.5rem,calc(var(--story-h)*0.09),4.5rem)] ${pos === 0 && frame.counts[i] ? 'text-highlight' : 'text-muted'}`}>
               {pos + 1}
             </li>
           ))}
@@ -476,8 +479,8 @@ function Race({ race, byId }: { race: WatchingRace; byId: ById }) {
             const c = frame.counts[i]
             const lead = frame.order[0] === i && c > 0
             return (
-              <m.li layout="position" key={t.titleId} transition={{ type: 'spring', bounce: 0.15, duration: 0.6 }} className="flex h-15 items-center gap-3 sm:h-18">
-                <Art id={t.titleId} byId={byId} name={t.title} mediaType={t.mediaType} className="w-10 shrink-0 rounded-md sm:w-12" />
+              <m.li layout="position" key={t.titleId} transition={{ type: 'spring', bounce: 0.15, duration: 0.6 }} className="flex h-15 items-center gap-3 sm:h-18 md:h-[clamp(2.5rem,calc(var(--story-h)*0.09),4.5rem)]">
+                <Art id={t.titleId} byId={byId} name={t.title} mediaType={t.mediaType} className="w-10 shrink-0 rounded-md sm:w-12 md:w-[clamp(1.5rem,calc(var(--story-h)*0.06),3rem)]" />
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-1 text-sm font-semibold wrap-anywhere sm:text-base">{t.title}</p>
                   <div className="mt-1 flex items-center gap-2">
@@ -492,7 +495,7 @@ function Race({ race, byId }: { race: WatchingRace; byId: ById }) {
           })}
         </ol>
       </div>
-      <div className="mt-6 flex flex-wrap items-center gap-3">
+      <div className="mt-6 flex flex-wrap items-center gap-3 md:mt-[min(1.5rem,2.5dvh)]">
         <button
           type="button"
           className="btn-secondary min-h-11 rounded-full px-5"
@@ -521,7 +524,7 @@ function Race({ race, byId }: { race: WatchingRace; byId: ById }) {
           />
         </label>
       </div>
-      <p className={`mt-4 text-lg text-fg-2 transition-opacity duration-500 ${done ? 'opacity-100' : 'opacity-0'}`}>{caption}</p>
+      <p className={`mt-4 text-lg text-fg-2 md:mt-[min(1rem,1.5dvh)] transition-opacity duration-500 ${done ? 'opacity-100' : 'opacity-0'}`}>{caption}</p>
     </Page>
   )
 }
@@ -534,7 +537,7 @@ function Binge({ r, byId }: { r: YearReview; byId: ById }) {
   return (
     <Page backdrop={<Wash id={b.titleId} byId={byId} strength={0.4} />}>
       <div className="grid items-center gap-10 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] md:gap-14">
-        <div className="relative mx-auto w-44 sm:w-56 lg:w-72">
+        <div className="relative mx-auto w-44 sm:w-56 md:w-[min(14rem,calc(var(--story-h)*0.6))] lg:w-[min(18rem,calc(var(--story-h)*0.6))]">
           {/* The day's episodes, stacked up behind the poster. */}
           {[3, 2, 1].map((n) => (
             <m.span
@@ -552,7 +555,7 @@ function Binge({ r, byId }: { r: YearReview; byId: ById }) {
         </div>
         <div className="min-w-0 max-md:text-center">
           <Eyebrow>Your biggest binge</Eyebrow>
-          <m.h2 {...rise(0.15)} className="font-display mt-3 text-5xl leading-[1.02] tracking-tight sm:text-7xl">
+          <m.h2 {...rise(0.15)} className="font-display mt-3 text-5xl leading-[1.02] tracking-tight sm:text-7xl md:text-[clamp(3rem,calc(var(--story-h)*0.1),4.5rem)]">
             <Count value={b.count} className="review-ink font-sans font-extrabold" /> episodes.
             <br />
             One day.
@@ -795,7 +798,7 @@ function Finish({ r, byId, allTime }: { r: YearReview; byId: ById; allTime: numb
             <span className="font-semibold text-fg">{plural(allTime, 'series', 'series')}</span> completed in your library all-time. This year’s count is only the ones you marked completed {when}.
           </m.p>
         </div>
-        <ul className="grid grid-cols-4 gap-2 sm:grid-cols-5 sm:gap-3">
+        <ul className="grid grid-cols-4 gap-2 sm:grid-cols-5 sm:gap-3 md:w-full md:max-w-[calc(var(--story-h)*1.05)] md:justify-self-center">
           {done.slice(0, 15).map((id, i) => (
             <m.li key={id} initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} transition={{ type: 'spring', bounce: 0.35, duration: 0.55, delay: 0.25 + i * 0.06 }} className="relative">
               <Art id={id} byId={byId} className="w-full rounded-lg" />
@@ -829,7 +832,7 @@ function Summary({ r, byId, personality, onShare, onReplay, onClose }: { r: Year
           initial={{ opacity: 0, y: 30, rotate: -1.5 }}
           animate={{ opacity: 1, y: 0, rotate: 0 }}
           transition={{ type: 'spring', bounce: 0.25, duration: 0.9 }}
-          className="relative mx-auto w-full max-w-md overflow-hidden rounded-[1.75rem] bg-[linear-gradient(160deg,#211b15,#120f0c)] p-5 shadow-pop ring-1 ring-white/10 sm:p-6"
+          className="relative mx-auto w-full max-w-md overflow-hidden rounded-[1.75rem] md:max-w-[min(28rem,calc(var(--story-h)*0.75))] bg-[linear-gradient(160deg,#211b15,#120f0c)] p-5 shadow-pop ring-1 ring-white/10 sm:p-6"
         >
           <span aria-hidden className="absolute -right-20 -top-20 size-64 rounded-full bg-[radial-gradient(circle,rgb(124_196_164/0.3),transparent_65%)]" />
           <div className="relative flex items-center justify-between">
@@ -839,7 +842,7 @@ function Summary({ r, byId, personality, onShare, onReplay, onClose }: { r: Year
             <span className="rounded-full border border-accent-line px-3 py-1 text-[11px] font-bold tracking-[0.14em] text-accent-text uppercase">{r.inProgress ? `${r.year} so far` : r.year}</span>
           </div>
           <div className="relative mt-5 flex gap-4">
-            {t && <Art id={t.titleId} byId={byId} name={t.title} mediaType={t.mediaType} className="w-28 shrink-0 rounded-xl shadow-pop sm:w-32" />}
+            {t && <Art id={t.titleId} byId={byId} name={t.title} mediaType={t.mediaType} className="w-28 shrink-0 rounded-xl shadow-pop sm:w-32 md:w-[clamp(6rem,calc(var(--story-h)*0.2),8rem)]" />}
             <div className="min-w-0">
               <p className="review-ink text-6xl font-extrabold leading-none tracking-[-0.05em]">{r.year}</p>
               {t && (
@@ -866,7 +869,8 @@ function Summary({ r, byId, personality, onShare, onReplay, onClose }: { r: Year
               <span className="font-semibold">{personality.main.name}</span>
             </p>
           )}
-          <div className="relative mt-4 flex gap-1.5" aria-hidden>
+          {/* Decoration: dropped on short desktop screens so the card itself fits. */}
+          <div className="relative mt-4 flex gap-1.5 md:[@media(max-height:720px)]:hidden" aria-hidden>
             {r.top.slice(1, 5).map((x) => (
               <Art key={x.titleId} id={x.titleId} byId={byId} className="w-1/4 rounded-md opacity-90" />
             ))}
@@ -1020,9 +1024,9 @@ export function Story(props: StoryProps) {
             aria-roledescription="slide"
             aria-label={`${i + 1} of ${chapters.length}: ${chapter.label}`}
             className="absolute inset-0"
-            initial={{ opacity: 0, x: state.dir * slide }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.35, ease: EASE }}
+            initial={{ opacity: 0, x: state.dir * slide, scale: reduce ? 1 : 0.98 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            transition={{ duration: 0.45, ease: EASE }}
           >
             {chapter.render()}
           </m.section>
