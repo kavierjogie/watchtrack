@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { ContinueCard, EmptyState, PosterGridSkeleton, Section, SeeAll, StatCard, TitleCard } from '../components/cards'
 import { usePosterUrl } from '../components/Poster'
 import { inAppBrowser } from '../components/InAppBrowserBanner'
+import { ReviewFeature } from '../components/ReviewFeature'
 import { TitleMenu } from '../components/TitleMenu'
 import { daysSince } from '../lib/format'
 import { connectDrive, driveConfigured, useDrive } from '../lib/drive'
@@ -104,6 +105,8 @@ export function Dashboard() {
         <StatCard label="On hold" value={count('on_hold')} icon={CirclePause} to="/on-hold" tone="bg-warn/15 text-warn" />
       </div>
 
+      <ReviewFeature />
+
       <Section title="Continue watching" action={watching.length > 4 && <SeeAll to="/continue" label={`See all ${watching.length}`} />}>
         {watching.length ? (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -173,14 +176,8 @@ export function Dashboard() {
       )}
 
       {episodesLogged > 0 && (
-        <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-muted">
-          <span className="flex items-center gap-2">
-            <Clapperboard className="size-3.5" aria-hidden /> {episodesLogged.toLocaleString()} episode{episodesLogged === 1 ? '' : 's'} logged with WatchTrack
-          </span>
-          <span aria-hidden>·</span>
-          <Link to="/review" className="font-medium text-accent-text hover:underline">
-            See your year in review
-          </Link>
+        <p className="flex items-center justify-center gap-2 text-xs text-muted">
+          <Clapperboard className="size-3.5" aria-hidden /> {episodesLogged.toLocaleString()} episode{episodesLogged === 1 ? '' : 's'} logged with WatchTrack
         </p>
       )}
     </div>

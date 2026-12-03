@@ -1,5 +1,5 @@
 import { AnimatePresence } from 'framer-motion'
-import { CalendarClock, CircleCheck, CirclePause, Compass, House, Library, ListPlus, Play, Plus, Settings, Share2, type LucideIcon } from 'lucide-react'
+import { CalendarClock, CalendarHeart, CircleCheck, CirclePause, Compass, House, Library, ListPlus, Play, Plus, Settings, Share2, type LucideIcon } from 'lucide-react'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { OPEN_EVENT } from '../lib/alerts'
@@ -32,6 +32,8 @@ const LISTS = NAV.slice(4, 7)
 const SETTINGS = NAV[7]
 /** Desktop sidebar only; phones reach it from the top bar. */
 const UPCOMING: NavItem = { to: '/upcoming', label: 'Upcoming', icon: CalendarClock }
+/** Desktop sidebar only; phones reach it from the card on Home (the bottom bar is full). */
+const REVIEW: NavItem = { to: '/review', label: 'Year in review', icon: CalendarHeart }
 
 /** Paths a notification click may open (it arrives from the service worker or a plain Notification). */
 const OPENABLE = /^\/(title\/[^/?#]+|notifications|upcoming)$/
@@ -152,6 +154,7 @@ export function Layout() {
               <SideItem key={n.to} {...n} count={n.status ? counts[n.status] : undefined} />
             ))}
             <SideItem {...UPCOMING} />
+            <SideItem {...REVIEW} />
           </ul>
           <div>
             <p className="eyebrow mb-1.5 px-3">Lists</p>
