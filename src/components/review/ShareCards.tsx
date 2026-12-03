@@ -216,9 +216,11 @@ export function ShareStudio({ data, titles, initial, onClose }: { data: ShareDat
 
   return (
     <Modal open onClose={onClose} title="Share a card" size="xl" footer={footer}>
-      {/* Phones: cards, then the preview, then the style. Desktop: the preview is the page, the controls sit beside it. */}
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_17.5rem] md:gap-x-6">
-        <div role="tablist" aria-label="Card design" onKeyDown={onTabKey} className="-mx-5 flex snap-x snap-mandatory scroll-px-5 gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] md:col-start-2 md:row-start-1 md:mx-0 md:flex-col md:overflow-visible md:px-0 md:pb-0">
+      {/* Phones: cards, then the preview, then the style. Desktop: the preview is the page, the controls sit beside it.
+          On desktop the preview alone sets the height: the card list takes no height of its own (h-0 min-h-full) and
+          scrolls in what's left, so a tall list can't stretch the grid and push the preview down and out of view. */}
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_17.5rem] md:grid-rows-[minmax(0,1fr)_auto] md:gap-x-6">
+        <div role="tablist" aria-label="Card design" onKeyDown={onTabKey} className="-mx-5 flex snap-x snap-mandatory scroll-px-5 gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] md:col-start-2 md:row-start-1 md:-m-1 md:h-0 md:min-h-full md:flex-col md:overflow-y-auto md:overscroll-contain md:p-1 md:[scrollbar-width:thin]">
           {CARDS.map((c, i) => {
             const lock = c.locked(data)
             const thumb = cards[keyOf(theme, c.id)]
