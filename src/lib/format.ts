@@ -108,7 +108,7 @@ export function formatBytes(n: number): string {
 export const isInAppBrowser = (userAgent: string) => /Instagram|FBAN|FBAV|FB_IAB|; wv\)/.test(userAgent)
 
 /** Where "Send feedback" links go (Settings, crash screen). Public: it's in the page source. */
-export const FEEDBACK_MAILTO = 'mailto:kavier.jogie14@gmail.com?subject=WatchTrack%20feedback'
+export const FEEDBACK_MAILTO = 'mailto:jogiekstudio@gmail.com?subject=WatchTrack%20feedback'
 
 /** Select-and-copy from `field`, or from a temporary hidden one. Must run synchronously inside the tap. */
 function copyBySelecting(text: string, field: HTMLInputElement | null): boolean {
